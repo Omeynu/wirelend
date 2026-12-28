@@ -1,0 +1,88 @@
+# Builds and tests on every push and pull request. A tag v* also creates a draft release with the program,
+# its checksum and a build attestation.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Unit tests
+        run: cargo test --lib --locked
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Interface test
+        run: cargo run --example clics --locked
+      - name: Build
+        run: cargo build --release --locked
+      - name: Start the program
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist, screen | Out-Null
+          Copy-Item target\release\wirelend.exe dist\
+          $app = Start-Process dist\wirelend.exe -PassThru
+          Start-Sleep 8
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+          $image.Save("$PWD\screen\wirelend.png")
+          if ($app.HasExited) { throw "Wirelend stopped with code $($app.ExitCode)" }
+          $app.Refresh()
+          if ($app.MainWindowTitle -ne 'Wirelend') { throw 'The window did not open' }
+          Stop-Process $app
+      - name: Checksum
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([\d.]+)"').Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw "Tag $env:GITHUB_REF_NAME does not match version $version" }
+          $hash = (Get-FileHash dist\wirelend.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  wirelend.exe" | Out-File dist\SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screen
+          path: screen/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wirelend-windows
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Get the program
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name wirelend-windows --dir dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/wirelend.exe
+      - name: Draft release
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

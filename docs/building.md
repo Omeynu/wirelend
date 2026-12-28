@@ -1,0 +1,42 @@
+# Building from source
+
+## On Windows
+
+Install [Rust](https://rustup.rs), the Visual Studio C++ build tools and [LLVM](https://releases.llvm.org) (`llvm-rc` must be
+in your `PATH`), then:
+
+```sh
+cargo build --release
+```
+
+The program is `target\release\wirelend.exe`.
+
+## From Linux
+
+`./construire.sh` cross-compiles it into `sortie/`. It needs `cargo-xwin`, `clang`, `lld`, `llvm-rc` and the
+`x86_64-pc-windows-msvc` target. `cargo-xwin` downloads the Windows SDK, under Microsoft's license terms.
+
+## Tests
+
+```sh
+cargo test --lib                        # logic
+cargo run --example clics               # clicks and typing in the real interface
+cargo run --example captures -- folder  # screenshots with sample data
+```
+
+They also run on Linux, where the last two need an X display.
+
+## Code layout
+
+| File | Role |
+|---|---|
+| `src/etat.rs` | network state and what to say about it |
+| `src/suivi.rs` | outages, new devices, backup source |
+| `src/memoire.rs` | saved settings and data usage |
+| `src/vue.rs` | passes the state to the window |
+| `src/windows.rs` | every call to Windows |
+| `src/appli.rs` | window, tray icon and worker thread |
+| `ui/app.slint` | interface, with translations in `lang/` |
+
+The app runs without administrator rights. For cable sharing it restarts itself elevated with one action (`--ics-start`,
+`--ics-ports`, `--ics-stop` or `--ics-resume`), whose arguments are checked before anything is done.

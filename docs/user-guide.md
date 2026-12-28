@@ -1,0 +1,69 @@
+# User guide
+
+## Share by cable
+
+1. Connect the two PCs with an Ethernet cable. A USB Ethernet adapter works too.
+2. Choose **By cable**, then **Share the connection**, and accept the Windows prompt.
+3. The other PC gets its address by itself. Its name appears on the right once it is connected.
+
+Wirelend refuses to share on a port that already leads to a router: two devices would then hand out addresses on the same
+network.
+
+## Share over Wi-Fi
+
+Choose **Over Wi-Fi**, then **Share the connection**. Join the network from the other device with the password or the QR code
+in **Show details › Join**. To change the name, password or band, stop sharing first.
+
+## Details
+
+| Tab | What it shows |
+|---|---|
+| Join | QR code and Wi-Fi settings |
+| Devices | who is connected, with **Rename** |
+| Data | data used each day, and the monthly warning |
+| Ports | ports opened to the other PC (cable only, experimental) |
+| Adapters | network adapters of this PC and current speed |
+
+### Ports
+
+Opened ports are removed each time sharing stops, and opened again the next time you share. To be reached from the Internet,
+also open the port on your router, towards this PC. Open only what you need: anyone who can reach the port can reach the
+program behind it.
+
+## Settings
+
+- **Backup source**: takes over about 10 seconds after the main connection fails. By cable, Windows requires your permission
+  for each change, so Wirelend shows a button instead.
+- **Resume after a restart**: by cable, Windows resumes sharing itself. Over Wi-Fi, Wirelend starts when you sign in. If you
+  move `wirelend.exe`, turn this off and on again.
+- **Prevent sleep**, **Keep Wi-Fi on**, **Stay near the clock** and **Notifications** are on by default.
+
+## The other PC has no Internet
+
+- On the other PC, set the network adapter to get its address automatically (DHCP).
+- A VPN or a security suite on the sharing PC can block sharing. Try again with it turned off.
+- Stop sharing, then share again.
+
+If that does not help, [open a bug report](https://github.com/Omeynu/wirelend/issues/new/choose).
+
+## What Wirelend changes on your PC
+
+- Internet Connection Sharing and Mobile Hotspot, the two Windows features it drives.
+- `%APPDATA%\Wirelend`: your settings and data usage.
+- `HKEY_CURRENT_USER\Software\Classes\AppUserModelId\Wirelend`: the name shown in notifications.
+- `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`: only if you resume Wi-Fi after a restart.
+- The `EnableRebootPersistConnection` value and the startup type of the `SharedAccess` service: only if you resume cable
+  sharing after a restart.
+
+To remove Wirelend, stop sharing, turn off **Resume after a restart** for cable and Wi-Fi, quit, then delete `wirelend.exe`
+and the folder above.
+
+## Check your download
+
+GitHub builds each release from this source code and records it. With the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify wirelend.exe --repo Omeynu/wirelend
+```
+
+Or compare `Get-FileHash wirelend.exe` in PowerShell with `SHA256SUMS.txt` from the release.

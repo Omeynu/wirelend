@@ -1,0 +1,5 @@
+# Exe Windows autonome : CRT MSVC lié statiquement (pas de vcruntime à installer).
+[target.x86_64-pc-windows-msvc]
+# /ignore:4099 : PDB du CRT Microsoft absents, sans effet sur l'exe.
+# /DEPENDENTLOADFLAG:0x800 : DLL cherchées dans System32 seulement. L'exe se relance avec des droits élevés, une DLL posée à côté ne doit pas être chargée.
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/ignore:4099", "-C", "link-arg=/DEPENDENTLOADFLAG:0x800"]

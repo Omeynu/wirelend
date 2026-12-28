@@ -1,0 +1,422 @@
+msgid ""
+msgstr ""
+"Language: fr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "Other PC"
+msgstr "Autre PC"
+
+msgid "{} B"
+msgstr "{} o"
+
+msgid "{} kB"
+msgstr "{} ko"
+
+msgid "{} MB"
+msgstr "{} Mo"
+
+msgid "{} GB"
+msgstr "{} Go"
+
+msgid "{} bit/s"
+msgstr "{} bit/s"
+
+msgid "{} kbit/s"
+msgstr "{} kbit/s"
+
+msgid "{} Mbit/s"
+msgstr "{} Mbit/s"
+
+msgid "{} Gbit/s"
+msgstr "{} Gbit/s"
+
+msgid "By cable"
+msgstr "Par câble"
+
+msgid "Over Wi-Fi"
+msgstr "En Wi-Fi"
+
+msgid "Internet"
+msgstr "Internet"
+
+msgid "Internet source"
+msgstr "Source d’Internet"
+
+msgid "no connection"
+msgstr "aucune connexion"
+
+msgid "This PC"
+msgstr "Ce PC"
+
+msgid "Network port to the other PC"
+msgstr "Port réseau vers l’autre PC"
+
+msgid "no Ethernet port"
+msgstr "aucun port Ethernet"
+
+msgid "{} devices"
+msgstr "{} appareils"
+
+msgid "no address yet"
+msgstr "pas encore d’adresse"
+
+msgid "Stopping…"
+msgstr "Arrêt en cours…"
+
+msgid "Setting up…"
+msgstr "Mise en place…"
+
+msgid "Windows refused the change"
+msgstr "Windows a refusé le changement"
+
+msgid "Ready to share"
+msgstr "Prêt à partager"
+
+msgid "This PC is offline"
+msgstr "Internet est coupé sur ce PC"
+
+msgid "No Ethernet port"
+msgstr "Pas de port Ethernet"
+
+msgid "Plug in the cable"
+msgstr "Branchez le câble"
+
+msgid "Already on a network"
+msgstr "Déjà sur un réseau"
+
+msgid "No hotspot on this PC"
+msgstr "Pas de point d’accès Wi-Fi"
+
+msgid "Waiting for the other PC"
+msgstr "En attente de l’autre PC"
+
+msgid "The other PC is online"
+msgstr "L’autre PC a Internet"
+
+msgid "Windows asks for your permission."
+msgstr "Windows demande votre autorisation."
+
+msgid "This port has a fixed address. Sharing will replace it."
+msgstr "Ce port a une adresse fixe. Le partage la remplacera."
+
+msgid "The other PC only has to join this Wi-Fi network."
+msgstr "L’autre PC n’aura qu’à rejoindre ce réseau Wi-Fi."
+
+msgid "The cable is plugged in. Nothing to install on the other PC."
+msgstr "Le câble est branché. L’autre PC n’a rien à installer."
+
+msgid "Connect this PC to the Internet first."
+msgstr "Connectez d’abord ce PC à Internet."
+
+msgid "Sharing resumes as soon as the connection is back."
+msgstr "Le partage reprendra dès le retour de la connexion."
+
+msgid "Use Wi-Fi, or add a USB Ethernet adapter."
+msgstr "Passez en Wi-Fi, ou ajoutez un adaptateur Ethernet USB."
+
+msgid "Connect the two PCs with an Ethernet cable."
+msgstr "Reliez les deux PC avec un câble Ethernet."
+
+msgid "This cable leads to a router, not straight to a PC."
+msgstr "Ce câble mène à une box ou à un routeur, pas directement à un PC."
+
+msgid "Windows cannot create a Wi-Fi network with this hardware."
+msgstr "Windows ne peut pas créer de réseau Wi-Fi avec ce matériel."
+
+msgid "It must be on, with automatic network settings."
+msgstr "Il doit être allumé, avec une adresse réseau automatique."
+
+msgid "{} devices use this connection."
+msgstr "{} appareils utilisent cette connexion."
+
+msgid "{} uses this PC's connection."
+msgstr "{} utilise la connexion de ce PC."
+
+msgid "Network"
+msgstr "Réseau"
+
+msgid "Password"
+msgstr "Mot de passe"
+
+msgid "Stop sharing"
+msgstr "Arrêter le partage"
+
+msgid "Share the connection"
+msgstr "Partager la connexion"
+
+msgid "Network adapter"
+msgstr "Carte de ce PC"
+
+msgid "Status"
+msgstr "État"
+
+msgid "Role"
+msgstr "Rôle"
+
+msgid "Disconnected"
+msgstr "Débranchée"
+
+msgid "Offline"
+msgstr "Sans Internet"
+
+msgid "Source"
+msgstr "Source"
+
+msgid "To other PC"
+msgstr "Vers l’autre PC"
+
+msgid "{} received"
+msgstr "{} reçus"
+
+msgid "{0} received, {1} sent"
+msgstr "{0} reçus, {1} envoyés"
+
+msgid "Resume after a restart"
+msgstr "Reprendre après un redémarrage"
+
+msgid "Hide details"
+msgstr "Masquer les détails"
+
+msgid "Show details"
+msgstr "Afficher les détails"
+
+msgid "en"
+msgstr "fr"
+
+msgid "Address"
+msgstr "Adresse"
+
+msgid "Hardware address"
+msgstr "Adresse matérielle"
+
+msgid "Unknown name"
+msgstr "Nom inconnu"
+
+msgid "Internet is back"
+msgstr "Internet est revenu"
+
+msgid "New device connected"
+msgstr "Nouvel appareil connecté"
+
+msgid "Switched to the backup source"
+msgstr "Passage sur la source de secours"
+
+msgid "Data limit reached"
+msgstr "Seuil de données atteint"
+
+msgid "The other PC has lost its connection."
+msgstr "L’autre PC n’a plus de connexion."
+
+msgid "The other PC is online again."
+msgstr "L’autre PC a de nouveau Internet."
+
+msgid "{} takes over."
+msgstr "{} prend le relais."
+
+msgid "{} GB used this month."
+msgstr "{} Go utilisés ce mois-ci."
+
+msgid "Join"
+msgstr "Rejoindre"
+
+msgid "Devices"
+msgstr "Appareils"
+
+msgid "Data"
+msgstr "Données"
+
+msgid "Ports"
+msgstr "Ports"
+
+msgid "Adapters"
+msgstr "Cartes"
+
+msgid "QR code to join the network"
+msgstr "QR code pour rejoindre le réseau"
+
+msgid "Copy password"
+msgstr "Copier le mot de passe"
+
+msgid "Network name"
+msgstr "Nom du réseau"
+
+msgid "Band"
+msgstr "Bande"
+
+msgid "Automatic"
+msgstr "Automatique"
+
+msgid "Save"
+msgstr "Enregistrer"
+
+msgid "Enter a name, and a password of 8 to 63 characters without accents."
+msgstr "Il faut un nom, et un mot de passe de 8 à 63 caractères sans accent."
+
+msgid "Password: at least 8 characters. 5 GHz is faster, 2.4 GHz reaches further."
+msgstr "Mot de passe : 8 caractères au moins. Le 5 GHz est plus rapide, le 2,4 GHz porte plus loin."
+
+msgid "Name"
+msgstr "Nom"
+
+msgid "No device yet."
+msgstr "Aucun appareil."
+
+msgid "Rename"
+msgstr "Renommer"
+
+msgid "{0} in {1}"
+msgstr "{0} en {1}"
+
+msgid "{0} on the {1}"
+msgstr "{0} le {1}"
+
+msgid "{} today, received and sent"
+msgstr "{} aujourd’hui, reçus et envoyés"
+
+msgid "Warn me at"
+msgstr "Me prévenir à"
+
+msgid "Monthly limit in GB"
+msgstr "Seuil mensuel en Go"
+
+msgid "GB"
+msgstr "Go"
+
+msgid "Port"
+msgstr "Port"
+
+msgid "To"
+msgstr "Vers"
+
+msgid "Reopen"
+msgstr "Rouvrir"
+
+msgid "Remove"
+msgstr "Retirer"
+
+msgid "Protocol"
+msgstr "Protocole"
+
+msgid "Open port"
+msgstr "Ouvrir le port"
+
+msgid "Windows did not accept these ports. Sharing itself works."
+msgstr "Windows n’a pas accepté ces ports. Le partage, lui, fonctionne."
+
+msgid "Enter a port from 1 to 65535 that is not in the list."
+msgstr "Indiquez un port de 1 à 65535, absent de la liste."
+
+msgid "To be reached from the Internet, also open this port on your router, towards this PC."
+msgstr "Pour un accès depuis Internet, ouvrez aussi ce port sur votre box, vers ce PC."
+
+msgid "Settings"
+msgstr "Réglages"
+
+msgid "Back"
+msgstr "Retour"
+
+msgid "Backup source"
+msgstr "Source de secours"
+
+msgid "Takes over by itself if the connection fails."
+msgstr "Prend le relais toute seule en cas de panne."
+
+msgid "Takes over if the connection fails, in one click."
+msgstr "Prend le relais en cas de panne, d’un clic."
+
+msgid "Over Wi-Fi: Wirelend starts when you sign in."
+msgstr "En Wi-Fi : Wirelend se lance à l’ouverture de session."
+
+msgid "By cable: Windows asks for your permission once."
+msgstr "Par câble : Windows demande une fois votre autorisation."
+
+msgid "Prevent sleep"
+msgstr "Empêcher la mise en veille"
+
+msgid "Only while sharing. The screen can still turn off."
+msgstr "Seulement pendant un partage. L’écran peut s’éteindre."
+
+msgid "Keep Wi-Fi on"
+msgstr "Garder le Wi-Fi allumé"
+
+msgid "Otherwise Windows turns it off after a few minutes without a device."
+msgstr "Sinon, Windows l’éteint après quelques minutes sans appareil."
+
+msgid "Stay near the clock"
+msgstr "Rester près de l’horloge"
+
+msgid "While sharing, closing the window does not quit. Needed for data usage and alerts."
+msgstr "Pendant un partage, fermer la fenêtre ne quitte pas. Utile aux données et aux alertes."
+
+msgid "Notifications"
+msgstr "Notifications"
+
+msgid "Lost connection and new device when the window is closed, data limit always."
+msgstr "Coupure et nouvel appareil quand la fenêtre est fermée, seuil de données toujours."
+
+msgid "{} is online"
+msgstr "{} a Internet"
+
+msgid "Sharing is off"
+msgstr "Partage arrêté"
+
+msgid "Open Wirelend"
+msgstr "Ouvrir Wirelend"
+
+msgid "Quit"
+msgstr "Quitter"
+
+msgid "{} today"
+msgstr "{} aujourd’hui"
+
+msgid "Cable unplugged"
+msgstr "Câble débranché"
+
+msgid "{} can take over."
+msgstr "{} peut prendre le relais."
+
+msgid "Sharing resumes when you plug it back in."
+msgstr "Le partage reprendra quand vous le rebrancherez."
+
+msgid "Use the backup"
+msgstr "Passer en secours"
+
+msgid "January"
+msgstr "janvier"
+
+msgid "February"
+msgstr "février"
+
+msgid "March"
+msgstr "mars"
+
+msgid "April"
+msgstr "avril"
+
+msgid "May"
+msgstr "mai"
+
+msgid "June"
+msgstr "juin"
+
+msgid "July"
+msgstr "juillet"
+
+msgid "August"
+msgstr "août"
+
+msgid "September"
+msgstr "septembre"
+
+msgid "October"
+msgstr "octobre"
+
+msgid "November"
+msgstr "novembre"
+
+msgid "December"
+msgstr "décembre"
+
+msgid "None"
+msgstr "Aucune"
