@@ -38,7 +38,7 @@ jobs:
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([\d.]+)"').Matches[0].Groups[1].Value
           New-Item -ItemType Directory dist, screen | Out-Null
           Copy-Item target\release\wirelend.exe dist\wirelend-portable.exe
-          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" "/DVERSION=$version" "/DEXE=$PWD\dist\wirelend-portable.exe" "/DICONE=$PWD\ui\logo\wirelend.ico" "/DSORTIE=$PWD\dist\wirelend-setup.exe" paquets\wirelend.nsi
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /INPUTCHARSET UTF8 "/DVERSION=$version" "/DEXE=$PWD\dist\wirelend-portable.exe" "/DICONE=$PWD\ui\logo\wirelend.ico" "/DSORTIE=$PWD\dist\wirelend-setup.exe" paquets\wirelend.nsi
           if ($LASTEXITCODE -ne 0) { throw 'makensis failed' }
           Start-Process dist\wirelend-setup.exe /S -Wait
           $installed = "$env:ProgramFiles\Wirelend"
@@ -53,6 +53,7 @@ jobs:
           $app.Refresh()
           if ($app.MainWindowTitle -ne 'Wirelend') { throw 'The window did not open' }
           Stop-Process $app
+          $app.WaitForExit()
           # Firewall rule added, then removed by the uninstaller
           Start-Process "$installed\wirelend.exe" '--pair 1' -Wait
           if (-not (Get-NetFirewallRule -DisplayName 'Wirelend (paired devices)' -ErrorAction Ignore)) { throw 'Firewall rule missing' }
@@ -65,6 +66,8 @@ jobs:
           Start-Sleep 5
           if ($app.HasExited) { throw 'The portable version stopped' }
           Stop-Process $app
+          $app.WaitForExit()
+          Start-Sleep 2
           Remove-Item screen\wirelend-portable.exe
       - name: Checksum
         shell: pwsh

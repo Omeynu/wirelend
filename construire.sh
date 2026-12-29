@@ -8,5 +8,5 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 cargo xwin build --release --locked --target x86_64-pc-windows-msvc
 mkdir -p sortie
 cp target/x86_64-pc-windows-msvc/release/wirelend.exe sortie/wirelend-portable.exe
-makensis -V2 -DVERSION="$version" -DEXE="$PWD/sortie/wirelend-portable.exe" -DICONE="$PWD/ui/logo/wirelend.ico" -DSORTIE="$PWD/sortie/wirelend-setup.exe" paquets/wirelend.nsi
+makensis -V2 -INPUTCHARSET UTF8 -DVERSION="$version" -DEXE="$PWD/sortie/wirelend-portable.exe" -DICONE="$PWD/ui/logo/wirelend.ico" -DSORTIE="$PWD/sortie/wirelend-setup.exe" paquets/wirelend.nsi
 ls -l sortie
