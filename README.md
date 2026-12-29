@@ -10,6 +10,12 @@
 <p align="center">Share one Windows PC's Internet connection with another PC, by Ethernet cable or over Wi-Fi.</p>
 
 <p align="center">
+  <a href="https://ko-fi.com/omeynu"><img alt="Support me on Ko-fi" src="https://ko-fi.com/img/githubbutton_sm.svg" /></a>
+  <br />
+  <sub>I build Wirelend in my free time, and it is free for everyone. If it gets your PC online, a small tip means a lot. Thank you!</sub>
+</p>
+
+<p align="center">
   <a href="https://github.com/Omeynu/wirelend/releases/latest"><b>Download</b></a>
   <span> · </span>
   <a href="docs/user-guide.md">User guide</a>
@@ -85,7 +91,12 @@ connection to public DNS servers (1.1.1.1 or 8.8.8.8), without sending anything 
 Bug reports and tests with other network adapters help the most. Start with the
 [contributing guide](.github/CONTRIBUTING.md). To compile the app, see [Building from source](docs/building.md).
 
-If Wirelend helps you, you can [leave a tip on Ko-fi](https://ko-fi.com/omeynu).
+## Support the project
+
+Wirelend is free, with no paid version and no ads. If it saves you time, you can
+[leave a tip on Ko-fi](https://ko-fi.com/omeynu): it helps me keep improving it.
+
+No budget? A star on this repository or a test on your PC helps too.
 
 ## License
 
