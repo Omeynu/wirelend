@@ -2,6 +2,8 @@
 #[cfg(windows)]
 mod appli;
 #[cfg(windows)]
+mod client;
+#[cfg(windows)]
 mod windows;
 
 #[cfg(windows)]
@@ -11,7 +13,7 @@ fn main() {
         std::process::exit(code);
     }
     // Action mal formée : ne pas ouvrir une fenêtre avec des droits élevés.
-    if args.iter().any(|a| a.starts_with("--ics")) {
+    if args.iter().any(|a| a.starts_with("--") && a != "--resume") {
         std::process::exit(0x8007_0057_u32 as i32); // E_INVALIDARG
     }
     appli::lancer(args.iter().any(|a| a == "--resume"));

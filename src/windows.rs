@@ -20,17 +20,15 @@ use windows::Win32::System::Ole::IEnumVARIANT;
 use windows::Win32::System::Power::{ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Services::*;
-use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::System::Threading::{CreateEventW, GetExitCodeProcess, INFINITE, SetEvent, WaitForSingleObject};
+use windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemDirectoryW};
+use windows::Win32::System::Threading::{CREATE_NO_WINDOW, CreateEventW, GetExitCodeProcess, INFINITE, SetEvent, WaitForSingleObject};
 use windows::Win32::System::Variant::{VARIANT, VT_DISPATCH};
 use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SW_HIDE, SetForegroundWindow};
 use windows::core::{BSTR, Error, GUID, HRESULT, HSTRING, IUnknown, Interface, PCWSTR, Result, w};
-use wirelend::etat::{Carte, Client, Etat, est_client, lire_port, noms_ics, sans_doublons};
+use wirelend::etat::{Carte, Client, Etat, PASSERELLE, est_client, lire_port, noms_ics, sans_doublons};
+use wirelend::lien::PORT;
 use wirelend::memoire::{Date, Port};
-
-/// shortcut: adresse par défaut d'ICS, à lire dans SharedAccess\Parameters\ScopeAddress si quelqu'un l'a changée.
-const PASSERELLE: Ipv4Addr = Ipv4Addr::new(192, 168, 137, 1);
 
 const CLE_ICS: PCWSTR = w!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\SharedAccess");
 const VALEUR_ICS: PCWSTR = w!("EnableRebootPersistConnection");
@@ -39,6 +37,8 @@ const VALEUR_RUN: PCWSTR = w!("Wirelend");
 const CLE_AVIS: PCWSTR = w!("Software\\Classes\\AppUserModelId\\Wirelend");
 /// Début du nom des ouvertures de port posées par l'appli : elle ne touche jamais aux autres.
 const MARQUE: &str = "Wirelend ";
+/// Règle du pare-feu pour les appareils associés.
+const REGLE: &str = "Wirelend (paired devices)";
 /// Code de sortie du processus élevé : partage fait, ports refusés.
 const PORTS_REFUSES: HRESULT = HRESULT(1);
 
@@ -89,13 +89,23 @@ fn cartes() -> Result<Vec<Carte>> {
                 ips.extend(ipv4(&x.Address));
                 u = x.Next;
             }
+            let mut passerelle = None;
+            let mut g = a.FirstGatewayAddress;
+            while let Some(x) = g.as_ref() {
+                passerelle = passerelle.or(ipv4(&x.Address));
+                g = x.Next;
+            }
+            let guid = a.AdapterName.to_string().unwrap_or_default().to_uppercase();
             let mut ligne = MIB_IF_ROW2 { InterfaceLuid: a.Luid, ..Default::default() };
             let materiel = GetIfEntry2(&mut ligne) == NO_ERROR && ligne.InterfaceAndOperStatusFlags._bitfield & 1 != 0;
             let dhcp = a.Anonymous2.Flags & 4 != 0;
             let partagee = ips.contains(&PASSERELLE);
             let branchee = a.OperStatus == IfOperStatusUp;
             liste.push(Carte {
-                guid: a.AdapterName.to_string().unwrap_or_default().to_uppercase(),
+                ip: ips.iter().copied().find(|i| !i.is_link_local()),
+                passerelle,
+                dns_fixe: if branchee { dns_fixe(&guid) } else { None },
+                guid,
                 nom: a.FriendlyName.to_string().unwrap_or_default(),
                 reseau: String::new(),
                 index: a.Anonymous1.Anonymous.IfIndex,
@@ -113,6 +123,22 @@ fn cartes() -> Result<Vec<Carte>> {
         }
     }
     Ok(liste)
+}
+
+/// DNS IPv4 réglé à la main sur une carte.
+fn dns_fixe(guid: &str) -> Option<Ipv4Addr> {
+    let cle = HSTRING::from(format!("SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\{guid}"));
+    let mut b = [0u16; 256];
+    let mut t = size_of_val(&b) as u32;
+    let r = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, &cle, w!("NameServer"), RRF_RT_REG_SZ, None, Some(b.as_mut_ptr().cast()), Some(&mut t)) };
+    // Liste séparée par des virgules ou des espaces ; vide en automatique.
+    (r == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&b)).and_then(|s| s.split([',', ' ', '\0']).find_map(|x| x.parse().ok()))
+}
+
+/// Carte que Windows choisit pour sortir. Aucun paquet n'est envoyé.
+fn carte_de_sortie() -> u32 {
+    let mut i = 0;
+    if unsafe { GetBestInterface(u32::from_ne_bytes([1, 1, 1, 1]), &mut i) } == 0 { i } else { 0 }
 }
 
 /// Profils connectés. Windows liste aussi les Wi-Fi enregistrés, rattachés à la même carte, au niveau `None`.
@@ -167,7 +193,7 @@ pub struct Releve {
 impl Releve {
     /// `figee` : un partage tourne, ne pas se rabattre sur une autre source que la sienne.
     pub fn lire(&mut self, source: &str, figee: bool) -> Result<Etat> {
-        let mut e = Etat { cartes: cartes()?, service_actif: service_actif(), ..Default::default() };
+        let mut e = Etat { cartes: cartes()?, service_actif: service_actif(), sortie_index: carte_de_sortie(), ..Default::default() };
         let profils = profils();
         for c in &mut e.cartes {
             for (_, p) in profils.iter().filter(|(g, _)| *g == c.guid) {
@@ -204,6 +230,12 @@ impl Releve {
             if unsafe { GetIfEntry2(&mut ligne) } == NO_ERROR {
                 // Ce que cette carte émet est ce que l'autre PC reçoit.
                 e.octets = (ligne.OutOctets, ligne.InOctets);
+            }
+        }
+        if let Some(index) = e.client().map(|c| c.index) {
+            let mut ligne = MIB_IF_ROW2 { InterfaceIndex: index, ..Default::default() };
+            if unsafe { GetIfEntry2(&mut ligne) } == NO_ERROR {
+                e.octets = (ligne.InOctets, ligne.OutOctets);
             }
         }
         e.reprise_cable = reprise_cable();
@@ -255,7 +287,17 @@ pub fn aujourdhui() -> Date {
     Date { annee: d.wYear, mois: d.wMonth, jour: d.wDay }
 }
 
+/// Version portable : réglages à côté de l'exe, dans « Wirelend-data ». Reconnue à son nom, ou à ce dossier si l'exe est renommé.
+fn dossier_portable() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let d = exe.parent()?.join("Wirelend-data");
+    (exe.file_stem()?.to_string_lossy().to_lowercase().contains("portable") || d.is_dir()).then_some(d)
+}
+
 pub fn dossier() -> PathBuf {
+    if let Some(d) = dossier_portable() {
+        return d;
+    }
     std::env::var_os("APPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join("Wirelend")
 }
 
@@ -293,6 +335,111 @@ pub fn instance_unique(ouvrir: impl Fn() + Send + 'static) -> bool {
         });
         true
     }
+}
+
+// ---------- Client ----------
+
+pub fn mon_nom() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_default()
+}
+
+/// L'hôte répond-il ? Son pare-feu peut bloquer le ping : la résolution de son adresse matérielle suffit alors.
+pub fn joindre(ip: Ipv4Addr) -> (bool, Option<u32>) {
+    let dest = u32::from_ne_bytes(ip.octets());
+    unsafe {
+        if let Ok(h) = IcmpCreateFile() {
+            let envoi = [0u8; 32];
+            // u64 : aligné pour ICMP_ECHO_REPLY.
+            let mut b = [0u64; 32];
+            let n = IcmpSendEcho(h, dest, envoi.as_ptr().cast(), 32, None, b.as_mut_ptr().cast(), size_of_val(&b) as u32, 1000);
+            let _ = IcmpCloseHandle(h);
+            let r = &*(b.as_ptr() as *const ICMP_ECHO_REPLY);
+            if n > 0 && r.Status == 0 {
+                return (true, Some(r.RoundTripTime));
+            }
+        }
+        let (mut mac, mut t) = ([0u8; 8], 8u32);
+        (SendARP(dest, 0, mac.as_mut_ptr().cast(), &mut t) == 0 && t > 0, None)
+    }
+}
+
+/// Nom que l'hôte donne pour son adresse, sans le domaine d'ICS.
+pub fn nom_de(ip: Ipv4Addr) -> Option<String> {
+    let mut a = SOCKADDR_IN { sin_family: AF_INET, ..Default::default() };
+    a.sin_addr.S_un.S_addr = u32::from_ne_bytes(ip.octets());
+    let mut b = [0u16; 256];
+    let r = unsafe { GetNameInfoW((&raw const a).cast(), socklen_t(size_of::<SOCKADDR_IN>() as i32), Some(&mut b), None, NI_NAMEREQD as i32) };
+    let nom = String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0)?]);
+    (r == 0).then(|| nom.split('.').next().unwrap_or_default().chars().filter(|c| !c.is_control()).take(40).collect::<String>()).filter(|n| !n.is_empty())
+}
+
+/// Lance un outil de Windows, toujours celui de System32.
+fn outil(nom: &str, args: &[&str]) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    let mut b = [0u16; 260];
+    let n = unsafe { GetSystemDirectoryW(Some(&mut b)) } as usize;
+    let d = PathBuf::from(String::from_utf16_lossy(b.get(..n).unwrap_or_default()));
+    let echec = |m: String| Error::new(E_FAIL, format!("{nom}: {m}"));
+    let s = std::process::Command::new(d.join(nom)).args(args).creation_flags(CREATE_NO_WINDOW.0).status().map_err(|e| echec(e.to_string()))?;
+    if s.success() { Ok(()) } else { Err(echec(s.to_string())) }
+}
+
+/// Remet l'adresse et le DNS de la carte en automatique, redemande une adresse et vide le cache des noms.
+fn reparer(guid: GUID) -> Result<()> {
+    let guid = texte_guid(&guid);
+    let c = cartes()?.into_iter().find(|c| c.guid == guid).ok_or_else(|| Error::from(ERROR_NOT_FOUND))?;
+    let carte = format!("name={}", c.index);
+    if c.dns_fixe.is_some() {
+        outil("netsh.exe", &["interface", "ipv4", "set", "dnsservers", &carte, "source=dhcp"])?;
+        // IPv6 peut être coupé sur cette carte.
+        let _ = outil("netsh.exe", &["interface", "ipv6", "set", "dnsservers", &carte, "source=dhcp"]);
+    }
+    if c.ip_fixe {
+        outil("netsh.exe", &["interface", "ipv4", "set", "address", &carte, "source=dhcp"])?;
+    } else {
+        // Échoue s'il n'y a pas d'adresse à rendre : sans importance.
+        let _ = outil("ipconfig.exe", &["/release", &c.nom]);
+        outil("ipconfig.exe", &["/renew", &c.nom])?;
+    }
+    outil("ipconfig.exe", &["/flushdns"])
+}
+
+// ---------- Pare-feu ----------
+
+fn regles() -> Result<INetFwRules> {
+    unsafe { CoCreateInstance::<_, INetFwPolicy2>(&NetFwPolicy2, None, CLSCTX_INPROC_SERVER)?.Rules() }
+}
+
+/// La règle existe et vise cet exe : déplacé, il en faut une nouvelle.
+pub fn pare_feu_ouvert() -> bool {
+    let exe = std::env::current_exe().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    unsafe { regles().and_then(|r| r.Item(&BSTR::from(REGLE))?.ApplicationName()) }.is_ok_and(|a| a.to_string().to_lowercase() == exe)
+}
+
+/// Autorise, ou non, les appareils du réseau partagé à joindre cette appli, et eux seuls.
+fn regler_pare_feu(ouvrir: bool) -> Result<()> {
+    let regles = regles()?;
+    unsafe {
+        // Absente : rien à retirer.
+        let _ = regles.Remove(&BSTR::from(REGLE));
+        if ouvrir {
+            let exe = std::env::current_exe().map_err(|e| Error::new(E_FAIL, e.to_string()))?;
+            let [a, b, c, _] = PASSERELLE.octets();
+            let r: INetFwRule = CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER)?;
+            r.SetName(&BSTR::from(REGLE))?;
+            r.SetApplicationName(&BSTR::from(exe.to_string_lossy().as_ref()))?;
+            r.SetProtocol(6)?;
+            r.SetLocalPorts(&BSTR::from(PORT.to_string()))?;
+            r.SetLocalAddresses(&BSTR::from(PASSERELLE.to_string()))?;
+            r.SetRemoteAddresses(&BSTR::from(format!("{a}.{b}.{c}.0/255.255.255.0")))?;
+            r.SetDirection(NET_FW_RULE_DIR_IN)?;
+            r.SetAction(NET_FW_ACTION_ALLOW)?;
+            r.SetProfiles(NET_FW_PROFILE2_ALL.0)?;
+            r.SetEnabled(VARIANT_TRUE)?;
+            regles.Add(&r)?;
+        }
+    }
+    Ok(())
 }
 
 // ---------- Registre et service ----------
@@ -470,6 +617,14 @@ pub fn action(args: &[String]) -> Option<i32> {
         ["--ics-resume", v @ ("0" | "1")] => {
             let oui = v == "1";
             Box::new(move || ics_reprise(oui).map(|()| true))
+        }
+        ["--client-repair", g] => {
+            let g = lire_guid(g)?;
+            Box::new(move || reparer(g).map(|()| true))
+        }
+        ["--pair", v @ ("0" | "1")] => {
+            let oui = v == "1";
+            Box::new(move || regler_pare_feu(oui).map(|()| true))
         }
         _ => return None,
     };

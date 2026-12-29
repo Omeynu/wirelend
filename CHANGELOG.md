@@ -2,6 +2,14 @@
 
 This project follows [Semantic Versioning](https://semver.org).
 
+## 0.3.0 - 2026-12-29
+
+- Client screen: open Wirelend on the PC that receives the connection to see where it comes from, find what is wrong, repair
+  it and follow its data usage.
+- Pair the two PCs with a 6-digit code. The client can then see the source and ask for a port or the backup source. Every
+  request must be accepted on the sharing PC.
+- Installer, next to the portable version.
+
 ## 0.2.0 - 2026-12-28
 
 First public release.

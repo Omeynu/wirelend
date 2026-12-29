@@ -3,6 +3,10 @@ use crate::Phase;
 use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
 
+/// Adresse que Windows donne au PC qui partage.
+/// shortcut: valeur par défaut d'ICS, à lire dans SharedAccess\Parameters\ScopeAddress si quelqu'un l'a changée.
+pub const PASSERELLE: Ipv4Addr = Ipv4Addr::new(192, 168, 137, 1);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Cable,
@@ -28,6 +32,10 @@ pub struct Carte {
     /// Partagée, mais câble débranché : Windows garde le réglage et retire l'adresse.
     pub retenue: bool,
     pub ip_fixe: bool,
+    pub ip: Option<Ipv4Addr>,
+    pub passerelle: Option<Ipv4Addr>,
+    /// DNS réglé à la main, s'il y en a un.
+    pub dns_fixe: Option<Ipv4Addr>,
     pub debit: u64,
 }
 
@@ -72,6 +80,8 @@ pub struct Etat {
     pub octets: (u64, u64),
     pub reprise_cable: bool,
     pub reprise_wifi: bool,
+    /// Carte par laquelle Windows sort vers Internet, 0 si aucune.
+    pub sortie_index: u32,
 }
 
 impl Etat {
@@ -83,6 +93,17 @@ impl Etat {
         } else {
             None
         }
+    }
+
+    /// Carte par laquelle ce PC utilise le partage d'un autre.
+    pub fn client(&self) -> Option<&Carte> {
+        if self.partage().is_some() {
+            return None;
+        }
+        self.cartes.iter().find(|c| {
+            // Un PC qui a aussi sa propre connexion et sort par elle n'est pas client.
+            c.branchee && !c.partagee && c.passerelle == Some(PASSERELLE) && c.ip.is_some_and(|i| est_client(i, &[2], PASSERELLE)) && self.sortie_index == c.index
+        })
     }
 
     /// Cartes qui peuvent fournir Internet.
@@ -299,6 +320,25 @@ mod tests {
         let s = e.choisir_source("w");
         assert_eq!(s.unwrap().guid, "w");
         assert_eq!(e.phase(Mode::Cable, s, e.choisir_sortie("", "w")), Phase::Broken);
+    }
+
+    #[test]
+    fn client_du_partage() {
+        let mut e = etat();
+        assert!(e.client().is_none());
+        let c = &mut e.cartes[1];
+        (c.index, c.passerelle, c.ip) = (7, Some(PASSERELLE), Some([192, 168, 137, 24].into()));
+        // Sort par sa propre connexion.
+        assert!(e.client().is_none());
+        e.sortie_index = 7;
+        assert_eq!(e.client().unwrap().guid, "e");
+        // Une box ordinaire.
+        e.cartes[1].passerelle = Some([192, 168, 1, 1].into());
+        assert!(e.client().is_none());
+        // Le PC qui partage n'est pas client de lui-même.
+        let c = &mut e.cartes[1];
+        (c.passerelle, c.ip, c.partagee) = (Some(PASSERELLE), Some(PASSERELLE), true);
+        assert!(e.client().is_none());
     }
 
     #[test]

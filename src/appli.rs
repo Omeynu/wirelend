@@ -1,16 +1,21 @@
 //! Relie la fenêtre et l'icône au fil qui relève l'état et exécute les actions.
+use crate::client::Client;
 use crate::windows::{self as systeme, Fait, Releve};
 use slint::{CloseRequestResponse, ComponentHandle, LogicalSize, Weak};
 use std::cell::RefCell;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use ::windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use ::windows::core::Result;
-use wirelend::etat::{Mode, Retenue, texte_mac, wifi_valide};
-use wirelend::memoire::{Port, charger, enregistrer};
+use wirelend::diagnostic::Verdict;
+use wirelend::dialogue::Action;
+use wirelend::etat::{Mode, PASSERELLE, Retenue, texte_mac, wifi_valide};
+use wirelend::lien::{self, Decision, Demande, Ecoute, Hote, Quoi, ecouter};
+use wirelend::memoire::{Associations, Conso, Port, charger, enregistrer};
 use wirelend::suivi::{Avis, Suivi};
-use wirelend::vue::{Tableau, Trafic, afficher, secours_possibles, secours_pret};
-use wirelend::{App, Tray};
+use wirelend::vue::{Tableau, Trafic, VueClient, VueHote, afficher, libelle, secours_possibles, secours_pret};
+use wirelend::{App, Phase, Tray};
 
 #[derive(Clone)]
 enum Ordre {
@@ -35,7 +40,28 @@ enum Ordre {
     OuvrirPort(String, i32, bool, usize),
     FermerPort(usize),
     RafraichirPorts,
+    // PC qui partage : appareils associés
+    Repondre,
+    MontrerCode,
+    CacherCode,
+    DissocierAppareil(usize),
+    Reponse(bool),
+    // PC client
+    Reparer,
+    Associer(String),
+    Dissocier,
+    DemanderSecours,
+    DemanderPort(String, i32, bool),
+    AnnulerDemande,
     Quitter,
+}
+
+impl Ordre {
+    /// Peut durer ou ouvrir l'invite de Windows : la fenêtre montre l'attente.
+    fn long(&self) -> bool {
+        use Ordre::*;
+        matches!(self, Demarrer | Arreter | Reprise | Secours | Principale | WifiAllume | Wifi(..) | OuvrirPort(..) | FermerPort(_) | RafraichirPorts | Repondre | MontrerCode | Reponse(true) | Reparer)
+    }
 }
 
 /// Après une ouverture de session, le réseau peut tarder : au-delà, on n'allume plus rien sans l'utilisateur.
@@ -87,7 +113,7 @@ pub fn lancer(reprise: bool) {
     ICONE.set(Some(icone));
     let faible = app.as_weak();
     app.window().on_close_requested(move || {
-        if faible.upgrade().is_some_and(|a| a.get_active() && a.get_stay_in_tray()) {
+        if faible.upgrade().is_some_and(|a| (a.get_active() || a.get_client()) && a.get_stay_in_tray()) {
             ICONE.with_borrow(|i| i.as_ref().map(Tray::show));
         } else {
             let _ = tx.send(Ordre::Quitter);
@@ -137,6 +163,17 @@ fn relier(app: &App, tx: &Sender<Ordre>) {
         on_open_port(nom, numero, udp, cible) => Ordre::OuvrirPort(nom.into(), numero, udp, cible as usize);
         on_close_port(i) => Ordre::FermerPort(i as usize);
         on_refresh_ports() => Ordre::RafraichirPorts;
+        on_toggle_answering() => Ordre::Repondre;
+        on_show_code() => Ordre::MontrerCode;
+        on_hide_code() => Ordre::CacherCode;
+        on_unpair_device(i) => Ordre::DissocierAppareil(i as usize);
+        on_answer(oui) => Ordre::Reponse(oui);
+        on_repair() => Ordre::Reparer;
+        on_pair(code) => Ordre::Associer(code.into());
+        on_unpair() => Ordre::Dissocier;
+        on_ask_backup() => Ordre::DemanderSecours;
+        on_ask_port(nom, numero, udp) => Ordre::DemanderPort(nom.into(), numero, udp);
+        on_cancel_request() => Ordre::AnnulerDemande;
     }
 }
 
@@ -161,6 +198,17 @@ struct Travail {
     dernier: Instant,
     enregistre: Instant,
     a_reprendre: Option<Instant>,
+    client: Option<Client>,
+    conso_client: Conso,
+    associations: Associations,
+    hote: Arc<Mutex<Hote>>,
+    ecoute: Option<Ecoute>,
+    /// Dernière demande annoncée.
+    annoncee: u32,
+}
+
+fn verrou(h: &Mutex<Hote>) -> MutexGuard<'_, Hote> {
+    h.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn message(e: &::windows::core::Error) -> String {
@@ -171,14 +219,17 @@ impl Travail {
     fn nouveau(app: Weak<App>, reprise: bool) -> Self {
         let d = systeme::dossier();
         let mut erreur = String::new();
-        let reglages = charger(&d.join("reglages.json")).unwrap_or_else(|e| {
-            erreur = e.to_string();
-            Default::default()
-        });
-        let conso = charger(&d.join("donnees.json")).unwrap_or_else(|e| {
-            erreur = e.to_string();
-            Default::default()
-        });
+        macro_rules! charge {
+            ($f:expr) => {
+                charger(&d.join($f)).unwrap_or_else(|e| {
+                    erreur = e.to_string();
+                    Default::default()
+                })
+            };
+        }
+        let (reglages, conso, conso_client) = (charge!("reglages.json"), charge!("donnees.json"), charge!("donnees-client.json"));
+        let associations: Associations = charge!("associations.json");
+        let hote = Arc::new(Mutex::new(Hote::nouveau(Default::default(), associations.appareils.clone())));
         Self {
             app,
             t: Tableau {
@@ -190,6 +241,8 @@ impl Travail {
                 reglages,
                 conso,
                 date: systeme::aujourdhui(),
+                client: None,
+                hote: VueHote::default(),
             },
             releve: Releve::default(),
             retenue: Retenue::default(),
@@ -200,6 +253,12 @@ impl Travail {
             dernier: Instant::now(),
             enregistre: Instant::now(),
             a_reprendre: reprise.then(Instant::now),
+            client: None,
+            conso_client,
+            associations,
+            hote,
+            ecoute: None,
+            annoncee: 0,
         }
     }
 
@@ -226,7 +285,7 @@ impl Travail {
             }
             self.messages = Messages::default();
             self.a_reprendre = None;
-            if !matches!(ordre, Ordre::Mode(_) | Ordre::Source(_) | Ordre::Sortie(_) | Ordre::Seuil(_) | Ordre::Renommer(..)) {
+            if ordre.long() {
                 let _ = self.app.upgrade_in_event_loop(|a| {
                     a.set_error("".into());
                     a.set_busy(true);
@@ -261,7 +320,22 @@ impl Travail {
         self.t.date = systeme::aujourdhui();
         let partage = self.t.etat.partage();
         let mut avis = vec![];
-        if let Some(m) = partage {
+        let etait_client = self.t.client.is_some();
+        self.suivre_client();
+        if etait_client != self.t.client.is_some() {
+            self.t.trafic = Trafic::default();
+            self.suivi = Suivi::default();
+        }
+        if self.t.client.is_some() {
+            let nouveaux = self.t.trafic.relever(self.t.etat.octets, (maintenant - self.dernier).as_secs_f32());
+            if nouveaux > 0 {
+                self.conso_client.ajouter(self.t.date, nouveaux);
+            }
+            if self.conso_client.seuil_franchi(self.t.date, self.t.reglages.seuil_go) {
+                avis.push(Avis::Seuil(self.t.reglages.seuil_go));
+                self.noter_conso();
+            }
+        } else if let Some(m) = partage {
             self.t.mode = m;
             if self.t.source.is_empty() {
                 self.t.source = self.t.etat.choisir_source("").map(|c| c.guid.clone()).unwrap_or_default();
@@ -291,7 +365,13 @@ impl Travail {
             self.eveil = eveil;
         }
 
-        avis.extend(self.suivi.relever(partage.is_some(), self.t.phase(), &self.t.etat.clients, maintenant));
+        let phase = match &self.t.client {
+            Some(c) if matches!(c.verdict, Verdict::Ok | Verdict::EnCours) => Phase::Sharing,
+            Some(_) => Phase::Broken,
+            None => self.t.phase(),
+        };
+        avis.extend(self.suivi.relever(partage.is_some() || self.t.client.is_some(), phase, &self.t.etat.clients, maintenant));
+        avis.extend(self.suivre_hote(partage, maintenant));
         let mut ordre = None;
         // Par câble, changer de source demande une autorisation : c'est à l'utilisateur de cliquer.
         if partage == Some(Mode::Wifi) {
@@ -321,9 +401,75 @@ impl Travail {
         ordre
     }
 
+    /// Mesures, dialogue et données quand ce PC est client.
+    fn suivre_client(&mut self) {
+        let Some(c) = self.t.etat.client() else {
+            self.client = None;
+            self.t.client = None;
+            return;
+        };
+        let cle = (c.guid.clone(), c.dns_fixe);
+        if self.client.as_ref().is_none_or(|c| c.cle != cle) {
+            self.client = Some(Client::nouveau(cle, self.associations.hote.clone()));
+        }
+        let Some(client) = &self.client else { return };
+        let (releve, dialogue) = (client.releve(), client.dialogue.etat());
+        if !dialogue.en_cours && dialogue.hote != self.associations.hote {
+            self.associations.hote = dialogue.hote.clone();
+            self.noter_associations();
+        }
+        self.t.client = Some(VueClient { mesures: releve.mesures, verdict: releve.verdict, hote: releve.hote, dialogue, conso: self.conso_client.clone() });
+    }
+
+    /// Répond aux appareils associés tant que le partage tourne, et annonce leurs demandes.
+    fn suivre_hote(&mut self, partage: Option<Mode>, maintenant: Instant) -> Option<Avis> {
+        let mut h = verrou(&self.hote);
+        h.perimer(maintenant);
+        let src = self.t.etat.choisir_source(&self.t.source);
+        h.vue = lien::Vue {
+            nom: systeme::mon_nom(),
+            source: src.map(|c| libelle(c).into()).unwrap_or_default(),
+            internet: src.is_some_and(|c| c.internet),
+            octets_mois: self.t.conso.mois(self.t.date).iter().sum(),
+            seuil_go: self.t.reglages.seuil_go,
+            secours: secours_pret(&self.t.etat, &self.t.reglages, src.map_or("", |c| &c.guid)).map(|c| c.nom.clone()),
+            ports: partage == Some(Mode::Cable),
+        };
+        self.t.hote = VueHote { code: h.code().unwrap_or_default().into(), demande: h.demande.clone(), appareils: h.appareils.clone() };
+        // L'adresse du partage n'existe que carte branchée.
+        let utile = partage.is_some() && self.t.reglages.repondre && self.t.etat.cartes.iter().any(|c| c.partagee) && (!h.appareils.is_empty() || h.code().is_some());
+        let nouvelle = h.demande.clone().filter(|d| d.id != self.annoncee);
+        drop(h);
+        if !utile {
+            self.ecoute = None;
+        } else if self.ecoute.is_none() {
+            // Adresse pas encore prête : nouvel essai au relevé suivant.
+            self.ecoute = ecouter(PASSERELLE, lien::PORT, self.hote.clone()).ok();
+        }
+        if self.t.hote.appareils != self.associations.appareils {
+            self.associations.appareils = self.t.hote.appareils.clone();
+            self.noter_associations();
+        }
+        let d = nouvelle?;
+        self.annoncee = d.id;
+        // Une réponse est attendue sous deux minutes : la fenêtre revient à l'écran.
+        let _ = self.app.upgrade_in_event_loop(|a| montrer(&a));
+        Some(Avis::Demande(self.t.hote.appareils.iter().find(|a| a.id == d.de).map(|a| a.nom.clone()).unwrap_or_default()))
+    }
+
+    fn noter_associations(&mut self) {
+        if let Err(e) = enregistrer(&systeme::dossier().join("associations.json"), &self.associations) {
+            self.messages.erreur = e.to_string();
+        }
+    }
+
     fn notifier(&self, avis: Vec<Avis>) {
+        let client = self.t.client.is_some();
         for a in avis {
             let (genre, detail) = match a {
+                Avis::Coupure if client => (5, String::new()),
+                Avis::Retour if client => (6, String::new()),
+                Avis::Demande(n) => (7, n),
                 Avis::Coupure => (0, String::new()),
                 Avis::Retour => (1, String::new()),
                 Avis::Appareil(n) => (2, n),
@@ -332,7 +478,7 @@ impl Travail {
             };
             let _ = self.app.upgrade_in_event_loop(move |a| {
                 // Fenêtre à l'écran : elle le montre déjà. Le seuil, lui, n'est annoncé qu'une fois.
-                if genre == 4 || !a.window().is_visible() || a.window().is_minimized() {
+                if matches!(genre, 4 | 7) || !a.window().is_visible() || a.window().is_minimized() {
                     // Notifications coupées dans Windows : rien à faire de plus.
                     let _ = systeme::notifier(&a.invoke_note_title(genre), &a.invoke_note_text(genre, detail.into()));
                 }
@@ -342,8 +488,13 @@ impl Travail {
 
     fn noter_conso(&mut self) {
         self.enregistre = Instant::now();
-        if let Err(e) = enregistrer(&systeme::dossier().join("donnees.json"), &self.t.conso) {
-            self.messages.erreur = e.to_string();
+        for (f, c) in [("donnees.json", &self.t.conso), ("donnees-client.json", &self.conso_client)] {
+            // Rien à noter : pas de fichier vide.
+            if *c != Conso::default()
+                && let Err(e) = enregistrer(&systeme::dossier().join(f), c)
+            {
+                self.messages.erreur = e.to_string();
+            }
         }
     }
 
@@ -361,10 +512,10 @@ impl Travail {
                 ICONE.with_borrow(|i| {
                     let Some(i) = i else { return };
                     i.set_active(a.get_active());
-                    i.set_who(a.get_client_names());
+                    i.set_headline(a.get_tray_text());
                     i.set_usage(a.get_usage_text());
                     // Fenêtre fermée, l'icône est le seul accès à l'appli.
-                    let _ = if a.get_active() && a.get_stay_in_tray() || !a.window().is_visible() { i.show() } else { i.hide() };
+                    let _ = if (a.get_active() || a.get_client()) && a.get_stay_in_tray() || !a.window().is_visible() { i.show() } else { i.hide() };
                 });
             })
             .is_ok()
@@ -457,9 +608,84 @@ impl Travail {
                 }
                 self.poser_ports(l, &src)?;
             }
+            Ordre::Repondre if self.t.reglages.repondre => {
+                self.t.reglages.repondre = false;
+                verrou(&self.hote).retirer_code();
+            }
+            Ordre::Repondre => self.t.reglages.repondre = self.ouvrir_pare_feu()?,
+            Ordre::MontrerCode => {
+                if self.ouvrir_pare_feu()? {
+                    self.t.reglages.repondre = true;
+                    let _ = verrou(&self.hote).proposer_code();
+                }
+            }
+            Ordre::CacherCode => verrou(&self.hote).retirer_code(),
+            Ordre::DissocierAppareil(i) => {
+                let mut h = verrou(&self.hote);
+                if let Some(id) = h.appareils.get(i).map(|a| a.id) {
+                    h.dissocier(id);
+                }
+            }
+            Ordre::Reponse(oui) => {
+                // Celle qui est à l'écran, pas une autre arrivée entre-temps.
+                let Some(d) = self.t.hote.demande.clone() else { return Ok(()) };
+                // Annulée ou périmée pendant qu'on lisait : rien à faire.
+                if verrou(&self.hote).demande.as_ref().is_none_or(|q| q.id != d.id) {
+                    return Ok(());
+                }
+                let r = if oui { self.accepter(&d) } else { Ok(Decision::Refusee) };
+                verrou(&self.hote).decider(d.id, *r.as_ref().unwrap_or(&Decision::Echec));
+                r?;
+            }
+            Ordre::Reparer => {
+                if let Some(g) = self.t.etat.client().map(|c| c.guid.clone())
+                    && systeme::eleve(&format!("--client-repair {g}"))? == Fait::Oui
+                {
+                    // Mesure et dialogue repartent de zéro.
+                    self.client = None;
+                }
+            }
+            Ordre::Associer(code) => self.dire(Action::Associer(code)),
+            Ordre::Dissocier => self.dire(Action::Dissocier),
+            Ordre::DemanderSecours => self.dire(Action::Demander(Quoi::Secours)),
+            Ordre::DemanderPort(nom, numero, udp) => {
+                if let Ok(numero) = u16::try_from(numero) {
+                    self.dire(Action::Demander(Quoi::Port { nom, numero, udp }));
+                }
+            }
+            Ordre::AnnulerDemande => self.dire(Action::Annuler),
             Ordre::Quitter => {}
         }
         Ok(())
+    }
+
+    fn dire(&self, a: Action) {
+        if let Some(c) = &self.client {
+            c.dialogue.agir(a);
+        }
+    }
+
+    /// Faux si l'utilisateur refuse l'autorisation.
+    fn ouvrir_pare_feu(&self) -> Result<bool> {
+        Ok(systeme::pare_feu_ouvert() || systeme::eleve("--pair 1")? == Fait::Oui)
+    }
+
+    /// Fait ce que l'appareil demande, par le même chemin qu'un clic ici.
+    fn accepter(&mut self, d: &Demande) -> Result<Decision> {
+        let fait = match &d.quoi {
+            Quoi::Secours => {
+                let avant = self.t.source.clone();
+                self.executer(Ordre::Secours)?;
+                self.t.source != avant
+            }
+            Quoi::Port { nom, numero, udp } => {
+                let Some(i) = self.t.etat.clients.iter().position(|c| c.ip == Some(d.ip)) else { return Ok(Decision::Echec) };
+                let avant = self.t.reglages.ports.len();
+                self.executer(Ordre::OuvrirPort(nom.clone(), i32::from(*numero), *udp, i))?;
+                self.t.reglages.ports.len() > avant
+            }
+        };
+        Ok(if fait { Decision::Acceptee } else { Decision::Echec })
     }
 
     fn demarrer(&mut self, src: String) -> Result<()> {

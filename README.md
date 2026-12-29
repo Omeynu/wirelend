@@ -29,9 +29,11 @@ other PC.
 
 ## Install
 
-1. Download `wirelend.exe` from the [latest release](https://github.com/Omeynu/wirelend/releases/latest) to the PC that has
-   Internet. There is no installer.
-2. Open it, choose **By cable** or **Over Wi-Fi**, then **Share the connection**.
+1. On the PC that has Internet, get one of these from the
+   [latest release](https://github.com/Omeynu/wirelend/releases/latest):
+   - `wirelend-setup.exe` installs Wirelend and adds it to the Start menu. Recommended.
+   - `wirelend-portable.exe` runs without installing and keeps its settings in a folder next to it.
+2. Open Wirelend, choose **By cable** or **Over Wi-Fi**, then **Share the connection**.
 3. On the other PC, plug in the cable or join the Wi-Fi network shown.
 
 You need 64-bit Windows 10 (1607 or later) or Windows 11. Cable sharing asks for administrator permission; Wi-Fi sharing
@@ -58,6 +60,12 @@ one click by cable.
 
 **Close the window.** Wirelend stays near the clock and tells you when the connection drops or a new device joins.
 
+**Use it on the other PC too.** Wirelend sees that the PC is a client, tells you whether a problem comes from this PC or from
+the one sharing, and can repair the connection. Pair the two with a code to ask for the backup source or a port: nothing
+happens until someone accepts on the sharing PC.
+
+![Client screen with the connection checks](.github/assets/client.png)
+
 **Open ports to the other PC (experimental).** This relies on an old Windows feature that has not been confirmed to work on
 Windows 11. [Tell us](https://github.com/Omeynu/wirelend/issues/new/choose) if it works for you.
 
@@ -69,7 +77,8 @@ The screenshots use sample data. The interface is in English and French, and fol
 - A fixed address on the Ethernet port is replaced. Wirelend warns you first.
 - Data is counted only while Wirelend is running.
 
-Wirelend sends nothing about you or your PC over the network, and has no telemetry.
+Wirelend has no telemetry. On a client PC, it checks the connection by looking up a Microsoft test address and opening a
+connection to public DNS servers (1.1.1.1 or 8.8.8.8), without sending anything about you.
 
 ## Contributing
 

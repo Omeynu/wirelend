@@ -3,9 +3,11 @@ use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition};
 use std::{cell::RefCell, rc::Rc};
 use wirelend::App;
-use wirelend::etat::{Carte, Client, Etat, Mode};
+use wirelend::diagnostic::Verdict;
+use wirelend::etat::{Carte, Client, Etat, Mode, PASSERELLE};
+use wirelend::lien::{Appareil, Demande, Quoi};
 use wirelend::memoire::{Conso, Date, Reglages};
-use wirelend::vue::{Tableau, Trafic, afficher};
+use wirelend::vue::{Tableau, Trafic, VueClient, VueHote, afficher};
 
 fn main() {
     let app = App::new().unwrap();
@@ -23,6 +25,8 @@ fn main() {
         reglages: Reglages::default(),
         conso: Conso::default(),
         date: Date { annee: 2026, mois: 12, jour: 28 },
+        client: None,
+        hote: Default::default(),
     };
     afficher(&app, &t);
     app.show().unwrap();
@@ -30,7 +34,7 @@ fn main() {
     macro_rules! noter {
         ($($s:ident |$($a:ident),*|;)*) => {$({ let v = vus.clone(); app.$s(move |$($a),*| v.borrow_mut().push([stringify!($s).to_string() $(, $a.to_string())*].join(" "))); })*};
     }
-    noter! { on_rename |i, nom|; on_open_port |nom, numero, udp, cible|; on_set_threshold |go|; on_toggle_awake | |; on_stop | |; }
+    noter! { on_rename |i, nom|; on_open_port |nom, numero, udp, cible|; on_set_threshold |go|; on_toggle_awake | |; on_stop | |; on_answer |oui|; on_pair |code|; on_repair | |; on_start | |; }
     let (faible, mut etape) = (app.as_weak(), 0);
     let minuterie = slint::Timer::default();
     minuterie.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(150), move || {
@@ -71,8 +75,38 @@ fn main() {
             12 => app.set_settings(true),
             13 => clic(708.0, 230.0),
             14 => clic(600.0, 300.0),
+            // Demande reçue : Autoriser, par-dessus tout le reste.
             15 => {
-                assert_eq!(*vus.borrow(), ["on_rename 1 Salon", "on_open_port  8000 false 0", "on_set_threshold 5", "on_toggle_awake"]);
+                app.set_settings(false);
+                let a = Appareil::default();
+                t.hote = VueHote { demande: Some(Demande::nouvelle(1, &a, [192, 168, 137, 2].into(), Quoi::Secours)), appareils: vec![a], ..Default::default() };
+                afficher(&app, &t);
+            }
+            16 => {
+                let (x, y) = ((760.0 + 470.0) / 2.0 - 60.0, (app.get_hauteur() - 230.0) / 2.0 + 190.0);
+                clic(x, y);
+            }
+            // Ce PC devient client : saisir le code, un relevé au milieu, puis réparer.
+            17 => {
+                t.hote = VueHote::default();
+                let c = &mut t.etat.cartes[1];
+                (c.partagee, c.index, c.passerelle, c.ip) = (false, 7, Some(PASSERELLE), Some([192, 168, 137, 24].into()));
+                t.etat.sortie_index = 7;
+                t.client = Some(VueClient { verdict: Verdict::Ok, ..Default::default() });
+                app.set_client_tab(2);
+                afficher(&app, &t);
+            }
+            18 => clic(100.0, 343.0 + 44.0 + 52.0 + 16.0),
+            19 => taper("481"),
+            20 => afficher(&app, &t),
+            21 => taper("926"),
+            22 => clic(230.0, 343.0 + 44.0 + 52.0 + 16.0),
+            23 => app.set_client_tab(0),
+            24 => clic(660.0, 343.0 + 44.0 + 154.0 + 16.0),
+            // À la place du bouton « Arrêter le partage », absent chez un client.
+            25 => clic(660.0, 300.0),
+            26 => {
+                assert_eq!(*vus.borrow(), ["on_rename 1 Salon", "on_open_port  8000 false 0", "on_set_threshold 5", "on_toggle_awake", "on_answer true", "on_pair 481926", "on_repair"]);
                 println!("clics : ok");
                 slint::quit_event_loop().unwrap();
             }

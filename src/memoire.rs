@@ -1,4 +1,5 @@
 //! Ce que l'appli retient : réglages et données consommées, en JSON dans son dossier.
+use crate::lien::Appareil;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::BTreeMap;
 use std::io::{self, ErrorKind};
@@ -28,11 +29,24 @@ pub struct Reglages {
     pub seuil_go: u32,
     pub noms: BTreeMap<String, String>,
     pub ports: Vec<Port>,
+    /// Répondre aux appareils associés.
+    pub repondre: bool,
+}
+
+/// Clés des associations, dans leur propre fichier.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Associations {
+    /// Appareils qui peuvent demander à ce PC.
+    pub appareils: Vec<Appareil>,
+    /// PC qui partage, vu de ce PC client.
+    /// shortcut: un seul retenu, associer un autre PC le remplace ; une liste si quelqu'un alterne entre deux.
+    pub hote: Option<Appareil>,
 }
 
 impl Default for Reglages {
     fn default() -> Self {
-        Self { secours: None, veille: true, wifi_allume: true, horloge: true, notifications: true, seuil_go: 0, noms: BTreeMap::new(), ports: vec![] }
+        Self { secours: None, veille: true, wifi_allume: true, horloge: true, notifications: true, seuil_go: 0, noms: BTreeMap::new(), ports: vec![], repondre: false }
     }
 }
 

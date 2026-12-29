@@ -11,6 +11,8 @@ pub enum Avis {
     Appareil(String),
     Secours(String),
     Seuil(u32),
+    /// Un appareil associé attend une réponse.
+    Demande(String),
 }
 
 /// Une coupure plus courte n'est ni annoncée ni compensée.

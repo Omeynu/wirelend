@@ -35,9 +35,14 @@ jobs:
       - name: Start the program
         shell: pwsh
         run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([\d.]+)"').Matches[0].Groups[1].Value
           New-Item -ItemType Directory dist, screen | Out-Null
-          Copy-Item target\release\wirelend.exe dist\
-          $app = Start-Process dist\wirelend.exe -PassThru
+          Copy-Item target\release\wirelend.exe dist\wirelend-portable.exe
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" "/DVERSION=$version" "/DEXE=$PWD\dist\wirelend-portable.exe" "/DICONE=$PWD\ui\logo\wirelend.ico" "/DSORTIE=$PWD\dist\wirelend-setup.exe" paquets\wirelend.nsi
+          if ($LASTEXITCODE -ne 0) { throw 'makensis failed' }
+          Start-Process dist\wirelend-setup.exe /S -Wait
+          $installed = "$env:ProgramFiles\Wirelend"
+          $app = Start-Process "$installed\wirelend.exe" -PassThru
           Start-Sleep 8
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -48,13 +53,26 @@ jobs:
           $app.Refresh()
           if ($app.MainWindowTitle -ne 'Wirelend') { throw 'The window did not open' }
           Stop-Process $app
+          # Firewall rule added, then removed by the uninstaller
+          Start-Process "$installed\wirelend.exe" '--pair 1' -Wait
+          if (-not (Get-NetFirewallRule -DisplayName 'Wirelend (paired devices)' -ErrorAction Ignore)) { throw 'Firewall rule missing' }
+          Start-Process "$installed\uninstall.exe" "/S _?=$installed" -Wait
+          if (Get-NetFirewallRule -DisplayName 'Wirelend (paired devices)' -ErrorAction Ignore) { throw 'Firewall rule left behind' }
+          if (Test-Path "$installed\wirelend.exe") { throw 'Uninstall failed' }
+          # The portable version keeps its data next to it
+          Copy-Item dist\wirelend-portable.exe screen\
+          $app = Start-Process screen\wirelend-portable.exe -PassThru
+          Start-Sleep 5
+          if ($app.HasExited) { throw 'The portable version stopped' }
+          Stop-Process $app
+          Remove-Item screen\wirelend-portable.exe
       - name: Checksum
         shell: pwsh
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([\d.]+)"').Matches[0].Groups[1].Value
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw "Tag $env:GITHUB_REF_NAME does not match version $version" }
-          $hash = (Get-FileHash dist\wirelend.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  wirelend.exe" | Out-File dist\SHA256SUMS.txt -Encoding ascii
+          $sums = Get-ChildItem dist\*.exe | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)`n" }
+          [IO.File]::WriteAllText("$PWD\dist\SHA256SUMS.txt", -join $sums)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -81,7 +99,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/wirelend.exe
+          subject-path: dist/*.exe
       - name: Draft release
         run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes
         env:

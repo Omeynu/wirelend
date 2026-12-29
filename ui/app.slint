@@ -2,6 +2,8 @@ import { Palette } from "std-widgets.slint";
 import "polices/InstrumentSans.ttf";
 
 export enum Phase { ready, no-source, no-adapter, no-cable, on-network, no-hotspot, waiting, sharing, broken, unplugged }
+export enum Verdict { checking, ok, link, host, names }
+export enum Request { none, waiting, accepted, refused, failed, busy }
 export enum Role { none, source, output }
 export struct Quantity { value: float, unit: int }
 export struct Device { name: string, address: string, mac: string }
@@ -262,10 +264,12 @@ component Cable inherits Rectangle {
 }
 
 component Ecran inherits Rectangle {
+    in property <color> teinte: Theme.encre;
+    in property <length> trait: 2px;
     width: 92px; height: 76px;
-    Rectangle { y: 0; height: 58px; border-width: 2px; border-color: Theme.encre; border-radius: 4px; background: Theme.ecran; }
-    Rectangle { y: 58px; width: 2px; height: 14px; background: Theme.encre; }
-    Rectangle { y: 71px; width: 32px; height: 2px; background: Theme.encre; }
+    Rectangle { y: 0; height: 58px; border-width: root.trait; border-color: root.teinte; border-radius: 4px; background: Theme.ecran; }
+    Rectangle { y: 58px; width: 2px; height: 14px; background: root.teinte; }
+    Rectangle { y: 71px; width: 32px; height: 2px; background: root.teinte; }
 }
 
 component Legende inherits Rectangle {
@@ -276,6 +280,49 @@ component Legende inherits Rectangle {
 }
 
 component Cellule inherits Texte { vertical-alignment: center; overflow: elide; }
+
+// Ligne du diagnostic : état, sujet, constat, temps.
+component Controle inherits Rectangle {
+    in property <int> etat; // 0 inconnu, 1 bon, 2 mauvais
+    in property <string> sujet;
+    in property <string> constat;
+    in property <int> ms: -1;
+    height: 36px;
+    accessible-role: text;
+    accessible-label: sujet + ", " + constat;
+    Trace {
+        x: 0; width: 16px; height: 16px;
+        stroke: root.etat == 1 ? (Theme.nuit ? #7ccf9d : #17643f) : root.etat == 2 ? Theme.rouge : Theme.gris;
+        commands: root.etat == 1 ? "M3 9L6 12L13 4" : root.etat == 2 ? "M4 4L12 12M12 4L4 12" : "M4 8L12 8";
+    }
+    Cellule { x: 28px; width: 200px; height: 100%; text: root.sujet; }
+    Cellule { x: 236px; width: 380px; height: 100%; color: Theme.doux; text: root.constat; }
+    if ms >= 0: Cellule { x: parent.width - self.width; height: 100%; text: root.ms < 1 ? "< 1 ms" : root.ms + " ms"; }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.trait; }
+}
+
+// Question posée par-dessus la fenêtre.
+component Boite inherits Rectangle {
+    in property <string> titre;
+    in property <string> texte;
+    callback fermer();
+    background: #00000099;
+    init => { garde.focus(); }
+    TouchArea { }
+    garde := FocusScope {
+        key-pressed(e) => { if (e.text == Key.Escape) { root.fermer(); } accept }
+    }
+    Rectangle {
+        width: 470px; height: 230px;
+        background: Theme.fond;
+        border-width: 1px; border-color: Theme.bord; border-radius: 8px;
+        accessible-role: groupbox;
+        accessible-label: root.titre;
+        Texte { x: 24px; y: 20px; width: 422px; font-size: 22px; font-weight: 600; text: root.titre; overflow: elide; }
+        Texte { x: 24px; y: 54px; width: 422px; height: 62px; vertical-alignment: top; color: Theme.doux; text: root.texte; wrap: word-wrap; overflow: elide; }
+        @children
+    }
+}
 
 export component App inherits Window {
     in property <bool> wifi;
@@ -329,9 +376,58 @@ export component App inherits Window {
     in property <bool> keep-hotspot;
     in property <bool> stay-in-tray;
     in property <bool> notify;
+    // Ce PC utilise le partage d'un autre
+    in property <bool> client;
+    in property <Verdict> verdict;
+    in property <string> host;
+    in property <string> host-address;
+    in property <string> my-address;
+    in property <bool> link-wifi;
+    in property <Quantity> link-speed;
+    in property <bool> link-ok;
+    in property <int> ping: -1;
+    in property <bool> address-fixed;
+    in property <bool> dns-fixed;
+    in property <int> dns; // 0 muet, 1 sans Internet, 2 bon
+    in property <int> dns-ms: -1;
+    in property <int> net-ms: -1;
+    // Association, côté client
+    in property <bool> paired;
+    in property <bool> host-answers;
+    in property <string> host-source;
+    in property <Quantity> host-month;
+    in property <int> host-limit;
+    in property <string> host-backup;
+    in property <bool> host-ports;
+    in property <Request> request;
+    in property <string> requested-port;
+    in property <bool> pair-refused;
+    in property <bool> pair-unreachable;
+    in property <bool> talking;
+    in-out property <int> client-tab;
+    callback repair();
+    callback pair(string);
+    callback unpair();
+    callback ask-backup();
+    callback ask-port(string, int, bool);
+    callback cancel-request();
+    // Association, côté PC qui partage
+    in property <bool> answering;
+    in property <[string]> paired-devices;
+    in property <string> code;
+    in property <int> incoming; // 0 rien, 1 secours, 2 port
+    in property <string> incoming-from;
+    in property <string> incoming-detail;
+    callback toggle-answering();
+    callback show-code();
+    callback hide-code();
+    callback unpair-device(int);
+    callback answer(bool);
     in-out property <bool> settings;
     in property <string> version;
     out property <string> none-text: @tr("None");
+    out property <string> tray-text: client ? (verdict == Verdict.ok ? @tr("This PC is online") : verdict == Verdict.checking ? @tr("Checking the connection…") : @tr("This PC is offline"))
+        : active ? (client-names != "" ? @tr("{} is online", client-names) : @tr("Waiting for the other PC")) : @tr("Sharing is off");
     out property <string> usage-text: @tr("{} today", octets(day-values[today - 1]));
     property <[string]> mois: [@tr("January"), @tr("February"), @tr("March"), @tr("April"), @tr("May"), @tr("June"), @tr("July"), @tr("August"), @tr("September"), @tr("October"), @tr("November"), @tr("December")];
     in-out property <int> tab: 1;
@@ -359,22 +455,24 @@ export component App inherits Window {
     callback close-port(int);
     callback refresh-ports();
     public pure function note-title(kind: int) -> string {
-        kind == 0 ? @tr("This PC is offline") : kind == 1 ? @tr("Internet is back") : kind == 2 ? @tr("New device connected") : kind == 3 ? @tr("Switched to the backup source") : @tr("Data limit reached")
+        kind == 0 ? @tr("This PC is offline") : kind == 1 ? @tr("Internet is back") : kind == 2 ? @tr("New device connected") : kind == 3 ? @tr("Switched to the backup source") : kind == 4 ? @tr("Data limit reached") : kind == 5 ? @tr("This PC is offline") : kind == 6 ? @tr("Internet is back") : @tr("Request from {}", incoming-from)
     }
     public pure function note-text(kind: int, detail: string) -> string {
-        kind == 0 ? @tr("The other PC has lost its connection.") : kind == 1 ? @tr("The other PC is online again.") : kind == 2 ? @tr("{} uses this PC's connection.", detail) : kind == 3 ? @tr("{} takes over.", detail) : @tr("{} GB used this month.", detail)
+        kind == 0 ? @tr("The other PC has lost its connection.") : kind == 1 ? @tr("The other PC is online again.") : kind == 2 ? @tr("{} uses this PC's connection.", detail) : kind == 3 ? @tr("{} takes over.", detail) : kind == 4 ? @tr("{} GB used this month.", detail) : kind == 5 ? @tr("The connection of {} is down.", nom-hote) : kind == 6 ? @tr("This PC is online again.") : @tr("Open Wirelend to answer.")
     }
 
     // Rejoindre n'existe qu'en Wi-Fi, Ports qu'avec ICS.
-    property <int> vue: wifi ? (tab == 3 ? 1 : tab) : (tab == 0 ? 1 : tab);
-    property <length> haut-vue: 44px + (vue == 0 ? (active ? 160px : 108px) : vue == 1 ? 44px + max(1, devices.length) * 36px : vue == 2 ? 196px : vue == 3 ? 124px + ports.length * 36px : 60px + max(3, adapters.length) * 32px);
-    out property <length> hauteur: settings ? 500px : 388px + (details ? haut-vue : 0px);
+    // Pour un client : 10 diagnostic, 2 données, 11 le PC qui partage.
+    property <int> vue: client ? (client-tab == 1 ? 2 : client-tab == 2 ? 11 : 10) : wifi ? (tab == 3 ? 1 : tab) : (tab == 0 ? 1 : tab);
+    property <length> haut-vue: 44px + (vue == 10 ? 200px : vue == 11 ? (paired ? 236px : 126px) : vue == 0 ? (active ? 160px : 108px) : vue == 1 ? 44px + max(1, devices.length) * 36px : vue == 2 ? 196px : vue == 3 ? 124px + ports.length * 36px : 60px + max(3, adapters.length) * 32px);
+    out property <length> hauteur: settings ? (client ? 300px : min(680px, 620px + paired-devices.length * 48px)) : 388px + (details ? haut-vue : 0px);
     property <int> edite: -1;
     property <int> survole: -1;
-    property <bool> secours: phase == Phase.broken && !wifi && backup-ready != "";
+    property <bool> secours: !client && phase == Phase.broken && !wifi && backup-ready != "";
     property <string> autre: client-name != "" ? client-name : @tr("Other PC");
-    property <bool> panne: phase == Phase.broken || phase == Phase.no-source;
-    property <bool> passe: phase == Phase.sharing;
+    property <string> nom-hote: host != "" ? host : @tr("The other PC");
+    property <bool> panne: client ? verdict == Verdict.host : phase == Phase.broken || phase == Phase.no-source;
+    property <bool> passe: client ? verdict == Verdict.ok || verdict == Verdict.names : phase == Phase.sharing;
 
     pure function octets(q: Quantity) -> string {
         q.unit == 0 ? @tr("{} B", q.value) : q.unit == 1 ? @tr("{} kB", q.value) : q.unit == 2 ? @tr("{} MB", q.value) : @tr("{} GB", q.value)
@@ -391,7 +489,8 @@ export component App inherits Window {
     height: hauteur;
 
     // Onglets
-    Onglet {
+    if root.client: Texte { x: 32px; y: 4px; height: 38px; vertical-alignment: center; width: 696px; overflow: elide; font-weight: 500; text: @tr("This PC is a client. It uses the connection of {}.", root.host != "" ? root.host : @tr("another PC")); }
+    if !root.client: Onglet {
         x: 32px; y: 4px;
         texte: @tr("By cable");
         choisi: !root.wifi;
@@ -399,7 +498,7 @@ export component App inherits Window {
         clic => { root.choose-mode(false); }
         fleche(d) => { root.choose-mode(d > 0); }
     }
-    Onglet {
+    if !root.client: Onglet {
         x: 120px; y: 4px;
         texte: @tr("Over Wi-Fi");
         choisi: root.wifi;
@@ -426,17 +525,18 @@ export component App inherits Window {
         stroke: Theme.rouge; stroke-width: 3px;
         commands: "M2 12L10 12M16 12L24 12M30 12L38 12M44 12L52 12M64 3L82 21M82 3L64 21M94 12L102 12M108 12L116 12M122 12L130 12M136 12L144 12";
     }
-    if !root.panne && root.source-wifi: Ondes { x: 180px; y: 121px; actif: root.active; }
-    if !root.panne && !root.source-wifi: Cable { x: 172px; y: 121px; actif: root.active; }
-    Ecran { x: 334px; y: 104px; }
-    if root.wifi: Ondes { x: 440px; y: 121px; actif: root.passe; }
-    if !root.wifi && root.phase != Phase.no-cable && root.phase != Phase.unplugged && root.phase != Phase.no-adapter: Cable { x: 433px; y: 121px; actif: root.passe; }
-    Ecran { x: 586px; y: 104px; opacity: root.client-count > 0 || !root.active ? 1 : 0.6; }
+    if !root.panne && (root.source-wifi || root.client): Ondes { x: 180px; y: 121px; actif: root.active || (root.client && root.verdict != Verdict.checking && root.verdict != Verdict.link); }
+    if !root.panne && !root.source-wifi && !root.client: Cable { x: 172px; y: 121px; actif: root.active; }
+    Ecran { x: 334px; y: 104px; teinte: root.client && root.verdict == Verdict.link ? Theme.rouge : Theme.encre; }
+    if root.client ? root.link-wifi : root.wifi: Ondes { x: 440px; y: 121px; actif: root.passe; }
+    if root.client ? !root.link-wifi : !root.wifi && root.phase != Phase.no-cable && root.phase != Phase.unplugged && root.phase != Phase.no-adapter: Cable { x: 433px; y: 121px; actif: root.passe; }
+    Ecran { x: 586px; y: 104px; trait: root.client ? 3px : 2px; teinte: root.client && root.verdict == Verdict.names ? Theme.rouge : Theme.encre; opacity: root.client-count > 0 || !root.active ? 1 : 0.6; }
 
     Legende {
         x: 6px; y: 190px;
         titre: @tr("Internet");
-        Choix {
+        if root.client: Texte { y: 26px; width: 100%; horizontal-alignment: center; font-size: 13px; color: Theme.doux; overflow: elide; text: root.paired ? root.host-source : ""; }
+        if !root.client: Choix {
             y: 23px;
             quoi: @tr("Internet source");
             options: root.sources;
@@ -448,8 +548,9 @@ export component App inherits Window {
     }
     Legende {
         x: 260px; y: 190px;
-        titre: @tr("This PC");
-        if !root.wifi: Choix {
+        titre: root.client ? root.nom-hote : @tr("This PC");
+        if root.client: Texte { y: 26px; width: 100%; horizontal-alignment: center; font-size: 13px; color: Theme.doux; text: root.host-address; }
+        if !root.client && !root.wifi: Choix {
             y: 23px;
             quoi: @tr("Network port to the other PC");
             options: root.outputs;
@@ -458,14 +559,14 @@ export component App inherits Window {
             verrou: root.active || root.busy;
             choisi(i) => { root.choose-output(i); }
         }
-        if root.wifi: Texte { y: 26px; width: 100%; horizontal-alignment: center; font-size: 13px; color: Theme.doux; overflow: elide; text: root.ssid; }
+        if !root.client && root.wifi: Texte { y: 26px; width: 100%; horizontal-alignment: center; font-size: 13px; color: Theme.doux; overflow: elide; text: root.ssid; }
     }
     Legende {
         x: 512px; y: 190px;
-        titre: root.client-count > 1 ? @tr("{} devices", root.client-count) : root.autre;
+        titre: root.client ? @tr("This PC") : root.client-count > 1 ? @tr("{} devices", root.client-count) : root.autre;
         Texte {
             y: 26px; width: 100%; horizontal-alignment: center; font-size: 13px; color: Theme.doux;
-            text: root.client-count == 1 ? root.client-address : root.client-count > 1 ? root.client-names : @tr("no address yet");
+            text: root.client ? root.my-address : root.client-count == 1 ? root.client-address : root.client-count > 1 ? root.client-names : @tr("no address yet");
             overflow: elide;
         }
     }
@@ -476,9 +577,11 @@ export component App inherits Window {
         accessible-role: text;
         font-size: 24px; font-weight: 600; letter-spacing: -0.2px;
         overflow: elide;
-        color: root.error != "" || root.panne ? Theme.rouge : Theme.encre;
-        text: root.busy ? (root.active ? @tr("Stopping…") : @tr("Setting up…"))
+        color: root.error != "" || root.panne || (root.client && (root.verdict == Verdict.link || root.verdict == Verdict.names)) ? Theme.rouge : Theme.encre;
+        text: root.busy ? (root.client ? @tr("Repairing…") : root.active ? @tr("Stopping…") : @tr("Setting up…"))
             : root.error != "" ? @tr("Windows refused the change")
+            : root.client && root.request == Request.waiting ? @tr("Request sent")
+            : root.client ? (root.verdict == Verdict.ok ? @tr("This PC is online") : root.verdict == Verdict.host ? @tr("{} is offline", root.nom-hote) : root.verdict == Verdict.link ? @tr("{} does not respond", root.nom-hote) : root.verdict == Verdict.names ? @tr("Websites do not open") : @tr("Checking the connection…"))
             : root.phase == Phase.ready ? @tr("Ready to share")
             : root.phase == Phase.no-source || root.phase == Phase.broken ? @tr("This PC is offline")
             : root.phase == Phase.no-adapter ? @tr("No Ethernet port")
@@ -489,11 +592,20 @@ export component App inherits Window {
             : root.phase == Phase.unplugged ? @tr("Cable unplugged")
             : @tr("The other PC is online");
     }
-    if !(root.wifi && root.active && !root.panne): Texte {
+    if root.client || !(root.wifi && root.active && !root.panne): Texte {
         x: 32px; y: 294px; width: root.secours ? 340px : 470px; height: 40px;
         color: Theme.doux; wrap: word-wrap; overflow: elide; vertical-alignment: top;
-        text: root.busy ? (root.wifi ? "" : @tr("Windows asks for your permission."))
+        text: root.busy ? (root.wifi && !root.client ? "" : @tr("Windows asks for your permission."))
             : root.error != "" ? root.error
+            : root.client && root.request == Request.waiting ? (root.requested-port != "" ? @tr("Open port {0}. Waiting for an answer on {1}.", root.requested-port, root.nom-hote) : @tr("Switch to the backup source. Waiting for an answer on {}.", root.nom-hote))
+            : root.client && root.request == Request.accepted ? @tr("{} accepted your request.", root.nom-hote)
+            : root.client && root.request == Request.refused ? @tr("{} declined your request.", root.nom-hote)
+            : root.client && root.request == Request.failed ? @tr("{} could not do it.", root.nom-hote)
+            : root.client && root.request == Request.busy ? @tr("{} is busy with another request. Try again in a moment.", root.nom-hote)
+            : root.client ? (root.verdict == Verdict.ok ? (root.link-wifi ? @tr("Over Wi-Fi, thanks to {}.", root.nom-hote) : @tr("By cable, thanks to {}.", root.nom-hote))
+                : root.verdict == Verdict.host ? @tr("Nothing to repair here. Your connection returns when theirs does.")
+                : root.verdict == Verdict.link ? @tr("Check that it is on and still sharing, then repair the connection.")
+                : root.verdict == Verdict.names ? (root.dns-fixed ? @tr("Internet works, but this PC uses a fixed DNS server that does not answer.") : @tr("Internet works, but site names are not found.")) : "")
             : root.replaces-address && root.phase == Phase.ready ? @tr("This port has a fixed address. Sharing will replace it.")
             : root.phase == Phase.ready ? (root.wifi ? @tr("The other PC only has to join this Wi-Fi network.") : @tr("The cable is plugged in. Nothing to install on the other PC."))
             : root.phase == Phase.no-source ? @tr("Connect this PC to the Internet first.")
@@ -508,7 +620,7 @@ export component App inherits Window {
             : root.client-count > 1 ? @tr("{} devices use this connection.", root.client-count)
             : @tr("{} uses this PC's connection.", root.autre);
     }
-    if root.wifi && root.active && !root.panne: HorizontalLayout {
+    if !root.client && root.wifi && root.active && !root.panne: HorizontalLayout {
         x: 32px; y: 294px; height: 20px; spacing: 6px; alignment: LayoutAlignment.start;
         Texte { color: Theme.doux; text: @tr("Network"); }
         // Sélectionnables, pour les copier.
@@ -523,7 +635,11 @@ export component App inherits Window {
         texte: @tr("Use the backup");
         clic => { root.use-backup(); }
     }
+    if root.client && root.request == Request.waiting: Bouton { x: 728px - self.width; y: 280px; actif: !root.talking; texte: @tr("Cancel"); clic => { root.cancel-request(); } }
+    if root.client && root.request != Request.waiting && (root.verdict == Verdict.link || root.verdict == Verdict.names): Bouton { x: 728px - self.width; y: 280px; principal: true; actif: !root.busy; texte: @tr("Repair the connection"); clic => { root.repair(); } }
+    if root.client && root.request != Request.waiting && root.verdict == Verdict.host && root.host-answers && root.host-backup != "": Bouton { x: 728px - self.width; y: 280px; actif: !root.talking; texte: @tr("Ask for the backup"); clic => { root.ask-backup(); } }
     arret := Bouton {
+        visible: !root.client;
         x: 728px - self.width; y: 280px;
         principal: !root.active;
         actif: !root.busy && (root.active || root.phase == Phase.ready);
@@ -536,13 +652,84 @@ export component App inherits Window {
         y: 343px; height: root.haut-vue;
         clip: true;
         Rectangle { y: 0; height: 1px; background: Theme.trait; }
-        HorizontalLayout {
+        if !root.client: HorizontalLayout {
             x: 32px; y: 2px; height: 38px; spacing: 24px; alignment: LayoutAlignment.start;
             if root.wifi: Onglet { marque: Theme.bleu; texte: @tr("Join"); choisi: root.vue == 0; clic => { root.tab = 0; } }
             Onglet { marque: Theme.bleu; texte: @tr("Devices"); choisi: root.vue == 1; clic => { root.tab = 1; } }
             Onglet { marque: Theme.bleu; texte: @tr("Data"); choisi: root.vue == 2; clic => { root.tab = 2; } }
             if !root.wifi: Onglet { marque: Theme.bleu; texte: @tr("Ports"); choisi: root.vue == 3; clic => { root.tab = 3; } }
             Onglet { marque: Theme.bleu; texte: @tr("Adapters"); choisi: root.vue == 4; clic => { root.tab = 4; } }
+        }
+        if root.client: HorizontalLayout {
+            x: 32px; y: 2px; height: 38px; spacing: 24px; alignment: LayoutAlignment.start;
+            Onglet { marque: Theme.bleu; texte: @tr("Diagnosis"); choisi: root.vue == 10; clic => { root.client-tab = 0; } }
+            Onglet { marque: Theme.bleu; texte: @tr("Data"); choisi: root.vue == 2; clic => { root.client-tab = 1; } }
+            Onglet { marque: Theme.bleu; texte: root.nom-hote; choisi: root.vue == 11; clic => { root.client-tab = 2; } }
+        }
+        // Diagnostic
+        if root.vue == 10: Rectangle {
+            y: 44px; height: 200px;
+            property <bool> su: root.verdict != Verdict.checking;
+            Controle {
+                x: 32px; y: 0; width: 696px;
+                etat: !parent.su ? 0 : root.link-ok ? 1 : 2;
+                sujet: @tr("Link with {}", root.nom-hote);
+                constat: !parent.su || root.link-ok ? (root.link-wifi ? "Wi-Fi, " : @tr("Cable, ")) + root.debit(root.link-speed) : @tr("No answer");
+                ms: root.ping;
+            }
+            Controle { x: 32px; y: 36px; width: 696px; etat: 1; sujet: @tr("Address"); constat: root.address-fixed ? @tr("Fixed, {}", root.my-address) : @tr("Automatic, {}", root.my-address); }
+            Controle {
+                x: 32px; y: 72px; width: 696px;
+                etat: !parent.su ? 0 : root.dns == 2 ? 1 : 2;
+                sujet: @tr("Site names (DNS)");
+                constat: !parent.su ? "" : root.dns == 2 ? @tr("Working") : root.dns == 1 ? @tr("Answers, but finds nothing") : root.dns-fixed ? @tr("Fixed server, no answer") : @tr("No answer");
+                ms: root.dns == 2 ? root.dns-ms : -1;
+            }
+            Controle {
+                x: 32px; y: 108px; width: 696px;
+                etat: !parent.su ? 0 : root.net-ms >= 0 || root.verdict == Verdict.ok ? 1 : 2;
+                sujet: @tr("Internet");
+                constat: !parent.su ? "" : root.net-ms >= 0 || root.verdict == Verdict.ok ? @tr("Reachable") : root.verdict == Verdict.host ? @tr("Down on {}", root.nom-hote) : @tr("Unreachable");
+                ms: root.net-ms;
+            }
+            Texte { x: 32px; y: 160px; width: 500px; font-size: 13px; color: Theme.doux; overflow: elide; text: @tr("Repairing sets the address and DNS back to automatic."); }
+            if root.verdict != Verdict.link && root.verdict != Verdict.names: Bouton { x: 728px - self.width; y: 154px; petit: true; actif: !root.busy; texte: @tr("Repair the connection"); clic => { root.repair(); } }
+        }
+        // Le PC qui partage, pas encore associé
+        if root.vue == 11 && !root.paired: Rectangle {
+            y: 44px; height: 126px;
+            Texte { x: 32px; y: 2px; width: 696px; color: Theme.doux; wrap: word-wrap; text: @tr("Pair the two PCs to see its connection and send requests. On the other PC, open Wirelend, then Settings, then Pair a device."); }
+            saisie-code := Champ { x: 32px; y: 52px; width: 150px; type: InputType.number; indication: @tr("6-digit code"); quoi: @tr("6-digit code"); actif: !root.talking; valide(t) => { root.pair(t); } }
+            Bouton { x: 194px; y: 52px; petit: true; actif: !root.talking && saisie-code.texte.character-count == 6; texte: root.talking ? @tr("Pairing…") : @tr("Pair"); clic => { root.pair(saisie-code.texte); } }
+            Texte {
+                x: 32px; y: 94px; width: 696px; overflow: elide; color: Theme.rouge;
+                text: root.pair-refused ? @tr("Wrong or expired code. After three mistakes, show a new one.") : root.pair-unreachable ? @tr("{} does not answer. Show the code on it first.", root.nom-hote) : "";
+            }
+        }
+        // Le PC qui partage, associé
+        if root.vue == 11 && root.paired: Rectangle {
+            y: 44px; height: 236px;
+            property <bool> libre: root.host-answers && !root.talking && root.request != Request.waiting;
+            property <int> proto: 0;
+            Cellule { x: 32px; y: 0; height: 36px; text: @tr("Source"); }
+            Cellule { x: 728px - self.width; y: 0; height: 36px; color: Theme.doux; text: root.host-answers ? root.host-source : @tr("Wirelend does not answer on this PC"); }
+            Rectangle { x: 32px; y: 36px; width: 696px; height: 1px; background: Theme.trait; }
+            Cellule { x: 32px; y: 36px; height: 36px; text: @tr("Data this month, all devices"); }
+            Cellule { x: 728px - self.width; y: 36px; height: 36px; color: Theme.doux; text: !root.host-answers ? "" : root.host-limit > 0 ? @tr("{0}, limit {1} GB", root.octets(root.host-month), root.host-limit) : root.octets(root.host-month); }
+            Rectangle { x: 32px; y: 72px; width: 696px; height: 1px; background: Theme.trait; }
+            Texte { x: 32px; y: 81px; text: @tr("Switch to the backup source"); }
+            Texte { x: 32px; y: 101px; font-size: 13px; color: Theme.doux; text: root.host-backup != "" ? @tr("{}, ready.", root.host-backup) : @tr("None ready."); }
+            Bouton { x: 728px - self.width; y: 84px; petit: true; actif: parent.libre && root.host-backup != ""; texte: @tr("Request"); clic => { root.ask-backup(); } }
+            Rectangle { x: 32px; y: 128px; width: 696px; height: 1px; background: Theme.trait; }
+            Texte { x: 32px; y: 137px; text: @tr("Open a port to this PC"); }
+            Texte { x: 32px; y: 157px; width: 210px; font-size: 13px; color: Theme.doux; overflow: elide; text: root.host-ports ? @tr("Experimental.") : @tr("Only when sharing by cable."); }
+            d-nom := Champ { x: 250px; y: 140px; width: 150px; indication: @tr("Name"); quoi: @tr("Name"); actif: parent.libre && root.host-ports; }
+            d-num := Champ { x: 408px; y: 140px; width: 76px; type: InputType.number; indication: @tr("Port"); quoi: @tr("Port"); actif: parent.libre && root.host-ports; }
+            Choix { x: 492px; y: 140px; width: 80px; cadre: true; quoi: @tr("Protocol"); options: ["TCP", "UDP"]; index: parent.proto; choisi(i) => { parent.proto = i; } }
+            Bouton { x: 728px - self.width; y: 140px; petit: true; actif: parent.libre && root.host-ports && d-num.texte.to-float() >= 1 && d-num.texte.to-float() <= 65535; texte: @tr("Request"); clic => { root.ask-port(d-nom.texte, d-num.texte.to-float(), parent.proto == 1); } }
+            Rectangle { x: 32px; y: 184px; width: 696px; height: 1px; background: Theme.trait; }
+            Texte { x: 32px; y: 194px; width: 560px; font-size: 13px; color: Theme.doux; wrap: word-wrap; text: @tr("Every request must be accepted on {}.", root.nom-hote); }
+            Lien { x: 728px - self.width; y: 192px; actif: !root.talking; texte: @tr("Unpair"); clic => { root.unpair(); } }
         }
         // Rejoindre, partage actif
         if root.vue == 0 && root.active: Rectangle {
@@ -614,7 +801,7 @@ export component App inherits Window {
             Texte { x: 32px; y: 4px; font-size: 22px; font-weight: 600; text: @tr("{0} in {1}", root.octets(root.month-total), root.mois[root.month - 1]); }
             Texte {
                 x: 32px; y: 34px; color: Theme.doux;
-                text: root.survole >= 0 ? @tr("{0} on the {1}", root.octets(root.day-values[root.survole]), root.survole + 1) : @tr("{} today, received and sent", root.octets(root.day-values[root.today - 1]));
+                text: root.survole >= 0 ? @tr("{0} on the {1}", root.octets(root.day-values[root.survole]), root.survole + 1) : (root.client ? @tr("{} today, for this PC only", root.octets(root.day-values[root.today - 1])) : @tr("{} today, received and sent", root.octets(root.day-values[root.today - 1])));
             }
             Texte { x: 610px - self.width; y: 14px; color: Theme.doux; text: @tr("Warn me at"); }
             Champ {
@@ -736,33 +923,74 @@ export component App inherits Window {
         TouchArea { }
         Lien { x: 32px; y: 12px; texte: "‹ " + @tr("Back"); clic => { root.settings = false; } }
         Texte { x: 32px; y: 40px; font-size: 24px; font-weight: 600; text: @tr("Settings"); }
-        Texte { x: 32px; y: 89px; text: @tr("Backup source"); }
-        Texte { x: 32px; y: 110px; width: 480px; font-size: 13px; color: Theme.doux; overflow: elide; text: root.wifi ? @tr("Takes over by itself if the connection fails.") : @tr("Takes over if the connection fails, in one click."); }
-        Choix { x: 728px - self.width; y: 94px; width: 200px; cadre: true; quoi: @tr("Backup source"); options: root.backups; index: root.backup-index; choisi(i) => { root.choose-backup(i); } }
-        Rectangle { x: 32px; y: 139px; width: 696px; height: 1px; background: Theme.trait; }
-        Option { x: 32px; y: 140px; width: 696px; titre: @tr("Resume after a restart"); aide: root.wifi ? @tr("Over Wi-Fi: Wirelend starts when you sign in.") : @tr("By cable: Windows asks for your permission once."); coche: root.resume; actif: !root.busy; bascule => { root.toggle-resume(); } }
-        Option { x: 32px; y: 200px; width: 696px; titre: @tr("Prevent sleep"); aide: @tr("Only while sharing. The screen can still turn off."); coche: root.keep-awake; bascule => { root.toggle-awake(); } }
-        Option { x: 32px; y: 260px; width: 696px; titre: @tr("Keep Wi-Fi on"); aide: @tr("Otherwise Windows turns it off after a few minutes without a device."); coche: root.keep-hotspot; bascule => { root.toggle-hotspot(); } }
-        Option { x: 32px; y: 320px; width: 696px; titre: @tr("Stay near the clock"); aide: @tr("While sharing, closing the window does not quit. Needed for data usage and alerts."); coche: root.stay-in-tray; bascule => { root.toggle-tray(); } }
-        Option { x: 32px; y: 380px; width: 696px; titre: @tr("Notifications"); aide: @tr("Lost connection and new device when the window is closed, data limit always."); coche: root.notify; bascule => { root.toggle-notify(); } }
-        Texte { x: 32px; y: 452px; width: 696px; overflow: elide; color: root.error != "" ? Theme.rouge : Theme.doux; text: root.error != "" ? root.error : root.busy ? @tr("Windows asks for your permission.") : "Wirelend " + root.version; }
+        Flickable {
+            x: 0; y: 79px; width: 760px; height: parent.height - 79px;
+            content-height: pile.preferred-height;
+            pile := VerticalLayout {
+                width: 760px;
+                padding-left: 32px; padding-right: 32px; padding-bottom: 16px;
+                if !root.client: Rectangle {
+                    height: 61px;
+                    Texte { x: 0; y: 10px; text: @tr("Backup source"); }
+                    Texte { x: 0; y: 31px; width: 480px; font-size: 13px; color: Theme.doux; overflow: elide; text: root.wifi ? @tr("Takes over by itself if the connection fails.") : @tr("Takes over if the connection fails, in one click."); }
+                    Choix { x: parent.width - self.width; y: 15px; width: 200px; cadre: true; quoi: @tr("Backup source"); options: root.backups; index: root.backup-index; choisi(i) => { root.choose-backup(i); } }
+                    Rectangle { y: 60px; height: 1px; background: Theme.trait; }
+                }
+                if !root.client: Option { titre: @tr("Resume after a restart"); aide: root.wifi ? @tr("Over Wi-Fi: Wirelend starts when you sign in.") : @tr("By cable: Windows asks for your permission once."); coche: root.resume; actif: !root.busy; bascule => { root.toggle-resume(); } }
+                if !root.client: Option { titre: @tr("Prevent sleep"); aide: @tr("Only while sharing. The screen can still turn off."); coche: root.keep-awake; bascule => { root.toggle-awake(); } }
+                if !root.client: Option { titre: @tr("Keep Wi-Fi on"); aide: @tr("Otherwise Windows turns it off after a few minutes without a device."); coche: root.keep-hotspot; bascule => { root.toggle-hotspot(); } }
+                Option { titre: @tr("Stay near the clock"); aide: root.client ? @tr("Closing the window does not quit. Needed for data usage and alerts.") : @tr("While sharing, closing the window does not quit. Needed for data usage and alerts."); coche: root.stay-in-tray; bascule => { root.toggle-tray(); } }
+                Option { titre: @tr("Notifications"); aide: root.client ? @tr("Lost connection when the window is closed, data limit always.") : @tr("Lost connection and new device when the window is closed, data limit always."); coche: root.notify; bascule => { root.toggle-notify(); } }
+                if !root.client: Option { titre: @tr("Answer paired devices"); aide: @tr("They see the source and data, and can send requests. Nothing is accepted without you."); coche: root.answering; actif: !root.busy; bascule => { root.toggle-answering(); } }
+                if !root.client: Rectangle {
+                    height: 60px;
+                    Texte { x: 0; y: 9px; text: @tr("Pair a device"); }
+                    Texte { x: 0; y: 30px; width: 540px; font-size: 13px; color: Theme.doux; overflow: elide; text: root.active ? @tr("Shows a code to enter in Wirelend on the other PC.") : @tr("Share the connection first."); }
+                    Bouton { x: parent.width - self.width; y: 14px; petit: true; actif: root.active && !root.busy; texte: @tr("Pair"); clic => { root.show-code(); } }
+                    Rectangle { y: 59px; height: 1px; background: Theme.trait; }
+                }
+                if !root.client: VerticalLayout {
+                    for d[i] in root.paired-devices: Rectangle {
+                        height: 48px;
+                        Cellule { x: 16px; width: 500px; height: 100%; text: d; }
+                        Lien { x: parent.width - self.width; texte: @tr("Unpair"); clic => { root.unpair-device(i); } }
+                        Rectangle { y: 47px; height: 1px; background: Theme.trait; }
+                    }
+                }
+                Texte { height: 36px; vertical-alignment: bottom; overflow: elide; color: root.error != "" ? Theme.rouge : Theme.doux; text: root.error != "" ? root.error : root.busy ? @tr("Windows asks for your permission.") : "Wirelend " + root.version; }
+            }
+        }
+    }
+    if root.code != "": Boite {
+        titre: @tr("Pair a device");
+        texte: @tr("On the other PC, open Wirelend and enter this code. It is valid for 2 minutes, once.");
+        fermer => { root.hide-code(); }
+        Texte { x: 24px; y: 108px; font-size: 38px; font-weight: 600; letter-spacing: 5px; text: root.code; accessible-role: text; }
+        Bouton { x: 446px - self.width; y: 170px; texte: @tr("Cancel"); clic => { root.hide-code(); } }
+    }
+    if root.incoming != 0: Boite {
+        titre: root.incoming == 2 ? @tr("{} asks for a port", root.incoming-from) : @tr("{} asks for the backup", root.incoming-from);
+        texte: root.incoming == 2 ? @tr("Open port {0} to {1}. Devices connected to your router will be able to reach it.", root.incoming-detail, root.incoming-from) : @tr("Use {} instead of the current connection.", root.incoming-detail);
+        fermer => { root.answer(false); }
+        oui := Bouton { x: 446px - self.width; y: 170px; principal: true; actif: !root.busy; texte: @tr("Allow"); clic => { root.answer(true); } }
+        Bouton { x: oui.x - self.width - 12px; y: 170px; actif: !root.busy; texte: @tr("Decline"); clic => { root.answer(false); } }
     }
 }
 
 export component Tray inherits SystemTrayIcon {
     in property <bool> active;
-    in property <string> who;
+    in property <string> headline;
     in property <string> usage;
     callback open();
     callback stop();
     callback quit();
     icon: @image-url("logo/wirelend.png");
     title: "Wirelend";
-    tooltip: active ? (who != "" ? @tr("{} is online", who) : @tr("Waiting for the other PC")) : "Wirelend";
+    tooltip: headline;
     visible: false;
     clicked => { open(); }
     Menu {
-        MenuItem { title: root.active ? (root.who != "" ? @tr("{} is online", root.who) : @tr("Waiting for the other PC")) : @tr("Sharing is off"); enabled: false; }
+        MenuItem { title: root.headline; enabled: false; }
         MenuItem { title: root.usage; enabled: false; }
         MenuSeparator { }
         MenuItem { title: @tr("Open Wirelend"); activated => { root.open(); } }

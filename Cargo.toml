@@ -1,15 +1,22 @@
 [package]
 name = "wirelend"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Share one Windows PC's Internet connection with another, by cable or Wi-Fi"
 license = "GPL-3.0-only"
 repository = "https://github.com/Omeynu/wirelend"
 
 [dependencies]
+# Association de deux PC : SPAKE2 (code court), puis HKDF et ChaCha20-Poly1305. Versions du même jeu RustCrypto.
+chacha20poly1305 = "=0.10.1"
+getrandom = "=0.4.4"
+hkdf = "=0.12.4"
 qrcodegen = "=1.8.0"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
+sha2 = "=0.10.9"
+spake2 = "=0.4.0"
+subtle = "=2.6.1"
 # Rendu logiciel : fonctionne aussi sans OpenGL (VM, bureau à distance).
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "software-renderer-path", "software-renderer-systemfonts", "accessibility", "system-tray"] }
 

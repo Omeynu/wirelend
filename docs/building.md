@@ -13,7 +13,7 @@ The program is `target\release\wirelend.exe`.
 
 ## From Linux
 
-`./construire.sh` cross-compiles it into `sortie/`. It needs `cargo-xwin`, `clang`, `lld`, `llvm-rc` and the
+`./construire.sh` builds the portable version and the installer into `sortie/`. It needs `nsis`, `cargo-xwin`, `clang`, `lld`, `llvm-rc` and the
 `x86_64-pc-windows-msvc` target. `cargo-xwin` downloads the Windows SDK, under Microsoft's license terms.
 
 ## Tests
@@ -33,10 +33,13 @@ They also run on Linux, where the last two need an X display.
 | `src/etat.rs` | network state and what to say about it |
 | `src/suivi.rs` | outages, new devices, backup source |
 | `src/memoire.rs` | saved settings and data usage |
+| `src/lien.rs`, `src/dialogue.rs` | pairing and requests between two PCs |
+| `src/diagnostic.rs`, `src/client.rs` | checks on a client PC |
+| `paquets/wirelend.nsi` | installer (NSIS) |
 | `src/vue.rs` | passes the state to the window |
 | `src/windows.rs` | every call to Windows |
 | `src/appli.rs` | window, tray icon and worker thread |
 | `ui/app.slint` | interface, with translations in `lang/` |
 
-The app runs without administrator rights. For cable sharing it restarts itself elevated with one action (`--ics-start`,
-`--ics-ports`, `--ics-stop` or `--ics-resume`), whose arguments are checked before anything is done.
+The app runs without administrator rights. For actions that need them, it restarts itself elevated with one action (`--ics-start`,
+`--ics-ports`, `--ics-stop`, `--ics-resume`, `--client-repair` or `--pair`), whose arguments are checked before anything is done.

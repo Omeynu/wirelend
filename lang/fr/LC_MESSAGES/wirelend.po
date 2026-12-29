@@ -420,3 +420,231 @@ msgstr "décembre"
 
 msgid "None"
 msgstr "Aucune"
+
+msgid "The other PC"
+msgstr "L’autre PC"
+
+msgid "This PC is a client. It uses the connection of {}."
+msgstr "Ce PC est client. Il utilise la connexion de {}."
+
+msgid "another PC"
+msgstr "un autre PC"
+
+msgid "Repairing…"
+msgstr "Réparation…"
+
+msgid "Request sent"
+msgstr "Demande envoyée"
+
+msgid "This PC is online"
+msgstr "Ce PC a Internet"
+
+msgid "{} is offline"
+msgstr "{} n’a plus Internet"
+
+msgid "{} does not respond"
+msgstr "{} ne répond pas"
+
+msgid "Websites do not open"
+msgstr "Les sites ne s’ouvrent pas"
+
+msgid "Checking the connection…"
+msgstr "Vérification de la connexion…"
+
+msgid "Open port {0}. Waiting for an answer on {1}."
+msgstr "Ouvrir le port {0}. En attente de l’accord de {1}."
+
+msgid "Switch to the backup source. Waiting for an answer on {}."
+msgstr "Passer en secours. En attente de l’accord de {}."
+
+msgid "{} accepted your request."
+msgstr "{} a accepté votre demande."
+
+msgid "{} declined your request."
+msgstr "{} a refusé votre demande."
+
+msgid "{} could not do it."
+msgstr "{} n’a pas pu le faire."
+
+msgid "{} is busy with another request. Try again in a moment."
+msgstr "{} traite une autre demande. Réessayez dans un instant."
+
+msgid "Over Wi-Fi, thanks to {}."
+msgstr "En Wi-Fi, grâce à {}."
+
+msgid "By cable, thanks to {}."
+msgstr "Par câble, grâce à {}."
+
+msgid "Nothing to repair here. Your connection returns when theirs does."
+msgstr "Rien à réparer ici. La connexion reviendra avec la sienne."
+
+msgid "Check that it is on and still sharing, then repair the connection."
+msgstr "Vérifiez qu’il est allumé et partage encore, puis réparez la connexion."
+
+msgid "Internet works, but this PC uses a fixed DNS server that does not answer."
+msgstr "Internet passe, mais ce PC utilise un DNS fixe qui ne répond plus."
+
+msgid "Internet works, but site names are not found."
+msgstr "Internet passe, mais les noms de sites ne sont pas trouvés."
+
+msgid "Cancel"
+msgstr "Annuler"
+
+msgid "Repair the connection"
+msgstr "Réparer la connexion"
+
+msgid "Ask for the backup"
+msgstr "Demander le secours"
+
+msgid "Diagnosis"
+msgstr "Diagnostic"
+
+msgid "Link with {}"
+msgstr "Lien avec {}"
+
+msgid "Cable, "
+msgstr "Câble, "
+
+msgid "No answer"
+msgstr "Pas de réponse"
+
+msgid "Fixed, {}"
+msgstr "Fixe, {}"
+
+msgid "Automatic, {}"
+msgstr "Automatique, {}"
+
+msgid "Site names (DNS)"
+msgstr "Noms de sites (DNS)"
+
+msgid "Working"
+msgstr "Répond"
+
+msgid "Answers, but finds nothing"
+msgstr "Répond, mais ne trouve rien"
+
+msgid "Fixed server, no answer"
+msgstr "Réglage fixe, sans réponse"
+
+msgid "Reachable"
+msgstr "Accessible"
+
+msgid "Down on {}"
+msgstr "Coupé du côté de {}"
+
+msgid "Unreachable"
+msgstr "Inaccessible"
+
+msgid "Repairing sets the address and DNS back to automatic."
+msgstr "Réparer remet l’adresse et le DNS en automatique."
+
+msgid "Pair the two PCs to see its connection and send requests. On the other PC, open Wirelend, then Settings, then Pair a device."
+msgstr "Associez les deux PC pour voir sa connexion et envoyer des demandes. Sur l’autre PC, ouvrez Wirelend, puis Réglages, puis Associer un appareil."
+
+msgid "6-digit code"
+msgstr "Code à 6 chiffres"
+
+msgid "Pairing…"
+msgstr "Association…"
+
+msgid "Pair"
+msgstr "Associer"
+
+msgid "Wrong or expired code. After three mistakes, show a new one."
+msgstr "Code faux ou périmé. Après trois erreurs, affichez-en un nouveau."
+
+msgid "{} does not answer. Show the code on it first."
+msgstr "{} ne répond pas. Affichez d’abord le code dessus."
+
+msgid "Wirelend does not answer on this PC"
+msgstr "Wirelend ne répond pas sur ce PC"
+
+msgid "Data this month, all devices"
+msgstr "Données du mois, tous les appareils"
+
+msgid "{0}, limit {1} GB"
+msgstr "{0}, seuil à {1} Go"
+
+msgid "Switch to the backup source"
+msgstr "Passer sur la source de secours"
+
+msgid "{}, ready."
+msgstr "{}, disponible."
+
+msgid "None ready."
+msgstr "Aucune disponible."
+
+msgid "Request"
+msgstr "Demander"
+
+msgid "Open a port to this PC"
+msgstr "Ouvrir un port vers ce PC"
+
+msgid "Experimental."
+msgstr "Expérimental."
+
+msgid "Only when sharing by cable."
+msgstr "Seulement par câble."
+
+msgid "Every request must be accepted on {}."
+msgstr "Chaque demande doit être acceptée sur {}."
+
+msgid "Unpair"
+msgstr "Dissocier"
+
+msgid "{} today, for this PC only"
+msgstr "{} aujourd’hui, pour ce PC seulement"
+
+msgid "Closing the window does not quit. Needed for data usage and alerts."
+msgstr "Fermer la fenêtre ne quitte pas. Utile aux données et aux alertes."
+
+msgid "Lost connection when the window is closed, data limit always."
+msgstr "Coupure quand la fenêtre est fermée, seuil de données toujours."
+
+msgid "Answer paired devices"
+msgstr "Répondre aux appareils associés"
+
+msgid "They see the source and data, and can send requests. Nothing is accepted without you."
+msgstr "Ils voient la source et les données, et peuvent demander. Rien n’est accepté sans vous."
+
+msgid "Pair a device"
+msgstr "Associer un appareil"
+
+msgid "Shows a code to enter in Wirelend on the other PC."
+msgstr "Affiche un code à saisir dans Wirelend sur l’autre PC."
+
+msgid "Share the connection first."
+msgstr "Partagez d’abord la connexion."
+
+msgid "On the other PC, open Wirelend and enter this code. It is valid for 2 minutes, once."
+msgstr "Sur l’autre PC, ouvrez Wirelend et saisissez ce code. Il est valable 2 minutes, une seule fois."
+
+msgid "{} asks for a port"
+msgstr "{} demande un port"
+
+msgid "{} asks for the backup"
+msgstr "{} demande le secours"
+
+msgid "Open port {0} to {1}. Devices connected to your router will be able to reach it."
+msgstr "Ouvrir le port {0} vers {1}. Les appareils reliés à votre box pourront l’atteindre."
+
+msgid "Use {} instead of the current connection."
+msgstr "Utiliser {} à la place de la connexion actuelle."
+
+msgid "Allow"
+msgstr "Autoriser"
+
+msgid "Decline"
+msgstr "Refuser"
+
+msgid "Request from {}"
+msgstr "Demande de {}"
+
+msgid "The connection of {} is down."
+msgstr "La connexion de {} est coupée."
+
+msgid "This PC is online again."
+msgstr "Ce PC a de nouveau Internet."
+
+msgid "Open Wirelend to answer."
+msgstr "Ouvrez Wirelend pour répondre."

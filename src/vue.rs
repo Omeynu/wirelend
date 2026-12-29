@@ -1,7 +1,10 @@
 //! Passe un `Etat` à la fenêtre.
 use crate::etat::{Carte, Etat, Mode, texte_mac, texte_qr};
+use crate::diagnostic::{self, Dns, Mesures};
+use crate::dialogue::{self, Suite};
+use crate::lien::{Appareil, Demande, Echec, Quoi};
 use crate::memoire::{Conso, Date, Reglages};
-use crate::{Adapter, App, Device, Phase, Port, Quantity, Role};
+use crate::{Adapter, App, Device, Phase, Port, Quantity, Request, Role, Verdict};
 use slint::{Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, VecModel};
 use std::collections::VecDeque;
 
@@ -98,6 +101,25 @@ fn plafond(max: u64) -> f64 {
     [1.0, 2.0, 5.0, 10.0].into_iter().map(|m| m * base).find(|p| *p >= max).unwrap_or(max)
 }
 
+/// Ce PC utilise le partage d'un autre.
+#[derive(Clone, Default)]
+pub struct VueClient {
+    pub mesures: Mesures,
+    pub verdict: diagnostic::Verdict,
+    /// Nom de l'hôte trouvé sur le réseau, vide si inconnu.
+    pub hote: String,
+    pub dialogue: dialogue::Etat,
+    pub conso: Conso,
+}
+
+/// Association, du côté du PC qui partage.
+#[derive(Clone, Default)]
+pub struct VueHote {
+    pub code: String,
+    pub demande: Option<Demande>,
+    pub appareils: Vec<Appareil>,
+}
+
 /// Tout ce que la fenêtre montre à un instant.
 #[derive(Clone)]
 pub struct Tableau {
@@ -109,6 +131,8 @@ pub struct Tableau {
     pub reglages: Reglages,
     pub conso: Conso,
     pub date: Date,
+    pub client: Option<VueClient>,
+    pub hote: VueHote,
 }
 
 impl Tableau {
@@ -119,7 +143,13 @@ impl Tableau {
 }
 
 pub fn afficher(app: &App, t: &Tableau) {
-    let Tableau { etat: e, mode, source, sortie, trafic, reglages, conso, date } = t;
+    let Tableau { etat: e, mode, source, sortie, trafic, reglages, conso, date, client: cote_client, hote } = t;
+    let conso = cote_client.as_ref().map_or(conso, |c| &c.conso);
+    app.set_client(cote_client.is_some());
+    if let Some(c) = cote_client {
+        afficher_client(app, e, c);
+    }
+    afficher_hote(app, hote, reglages);
     let mode = *mode;
     let partage = e.partage();
     let mode = partage.unwrap_or(mode);
@@ -240,6 +270,84 @@ pub fn afficher(app: &App, t: &Tableau) {
     app.set_stay_in_tray(reglages.horloge);
     app.set_notify(reglages.notifications);
     app.set_threshold(reglages.seuil_go as i32);
+}
+
+fn afficher_client(app: &App, e: &Etat, c: &VueClient) {
+    let Some(carte) = e.client() else { return };
+    let (m, d) = (&c.mesures, &c.dialogue);
+    let ms = |v: Option<u32>| v.map_or(-1, |v| v as i32);
+    // Le nom donné à l'association est sûr, celui du réseau peut manquer.
+    let nom = d.vue.as_ref().map(|v| &v.nom).or(d.hote.as_ref().map(|h| &h.nom)).filter(|n| !n.is_empty()).unwrap_or(&c.hote);
+    app.set_host(nom.as_str().into());
+    app.set_host_address(crate::etat::PASSERELLE.to_string().into());
+    app.set_my_address(carte.ip.map(|i| i.to_string()).unwrap_or_default().into());
+    app.set_link_wifi(carte.wifi);
+    app.set_link_speed(quantite(carte.debit as f64));
+    app.set_address_fixed(carte.ip_fixe);
+    app.set_dns_fixed(carte.dns_fixe.is_some());
+    // Un DNS de l'hôte qui répond prouve le lien, même ping bloqué.
+    app.set_link_ok(m.lien || c.verdict == diagnostic::Verdict::Ok);
+    app.set_ping(ms(m.ping));
+    app.set_dns(match m.dns {
+        Dns::Muet => 0,
+        Dns::Sans => 1,
+        Dns::Ok => 2,
+    });
+    app.set_dns_ms(m.dns_ms as i32);
+    app.set_net_ms(ms(m.internet));
+    app.set_verdict(match c.verdict {
+        diagnostic::Verdict::EnCours => Verdict::Checking,
+        diagnostic::Verdict::Ok => Verdict::Ok,
+        diagnostic::Verdict::Lien => Verdict::Link,
+        diagnostic::Verdict::Hote => Verdict::Host,
+        diagnostic::Verdict::Noms => Verdict::Names,
+    });
+    app.set_paired(d.hote.is_some());
+    app.set_talking(d.en_cours);
+    app.set_pair_refused(d.association == Some(Echec::Refus));
+    app.set_pair_unreachable(d.association == Some(Echec::Injoignable));
+    app.set_host_answers(d.vue.is_some());
+    let v = d.vue.clone().unwrap_or_default();
+    app.set_host_source(v.source.into());
+    app.set_host_month(quantite(v.octets_mois as f64));
+    app.set_host_limit(v.seuil_go as i32);
+    app.set_host_backup(v.secours.unwrap_or_default().into());
+    app.set_host_ports(v.ports);
+    app.set_requested_port(d.demande.as_ref().map(texte_port).unwrap_or_default().into());
+    app.set_request(match d.suite {
+        Suite::Aucune => Request::None,
+        Suite::Attente => Request::Waiting,
+        Suite::Acceptee => Request::Accepted,
+        Suite::Refusee => Request::Refused,
+        Suite::Echec => Request::Failed,
+        Suite::Occupe => Request::Busy,
+    });
+}
+
+/// « 25565 TCP », vide pour une demande de secours.
+fn texte_port(q: &Quoi) -> String {
+    match q {
+        Quoi::Port { numero, udp, .. } => format!("{numero} {}", if *udp { "UDP" } else { "TCP" }),
+        Quoi::Secours => String::new(),
+    }
+}
+
+fn afficher_hote(app: &App, h: &VueHote, r: &Reglages) {
+    app.set_answering(r.repondre);
+    app.set_code(if h.code.len() == 6 { format!("{} {}", &h.code[..3], &h.code[3..]) } else { String::new() }.into());
+    liste!(app, get_paired_devices, set_paired_devices, h.appareils.iter().map(|a| a.nom.as_str().into()).collect());
+    let Some(d) = &h.demande else {
+        app.set_incoming(0);
+        return;
+    };
+    let nom = h.appareils.iter().find(|a| a.id == d.de).map(|a| a.nom.as_str()).unwrap_or_default();
+    app.set_incoming_from(nom.into());
+    app.set_incoming_detail(match &d.quoi {
+        Quoi::Port { nom, .. } if !nom.is_empty() => format!("{} ({nom})", texte_port(&d.quoi)),
+        Quoi::Port { .. } => texte_port(&d.quoi),
+        Quoi::Secours => r.secours.as_ref().map(|s| s.1.clone()).unwrap_or_default(),
+    }.into());
+    app.set_incoming(if d.quoi == Quoi::Secours { 1 } else { 2 });
 }
 
 /// Cartes proposées en secours : celles qui ont un réseau, et celle déjà choisie même absente.

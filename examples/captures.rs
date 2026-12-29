@@ -1,9 +1,12 @@
 //! Captures de l'interface avec des données d'exemple : `xvfb-run cargo run --example captures -- <dossier>`.
 use slint::ComponentHandle;
 use wirelend::App;
-use wirelend::etat::{Carte, Client, Etat, Mode};
+use wirelend::diagnostic::{Dns, Mesures, Verdict};
+use wirelend::dialogue::Suite;
+use wirelend::etat::{Carte, Client, Etat, Mode, PASSERELLE};
+use wirelend::lien::{Appareil, Demande, Quoi, Vue};
 use wirelend::memoire::{Conso, Date, Port, Reglages};
-use wirelend::vue::{Tableau, Trafic, afficher};
+use wirelend::vue::{Tableau, Trafic, VueClient, VueHote, afficher};
 
 fn main() {
     let dossier = std::env::args().nth(1).expect("dossier de sortie");
@@ -62,23 +65,55 @@ fn main() {
                 e.clients.iter_mut().filter(|c| c.nom.is_some()).for_each(|c| c.nom = Some("WORKSHOP-PC".into()));
                 r.secours = Some(("t".into(), "USB phone".into()));
             }
-            vues.push((langue, nuit, nom, e, r, m, d));
+            vues.push((langue, nuit, nom, e, r, m, d, None, VueHote::default()));
+        }
+        // Ce PC est client.
+        let fr = langue == "fr";
+        let hote = if fr { "PC-BUREAU" } else { "DESK-PC" };
+        let mut e = Etat { cartes: vec![pret.cartes[1].clone()], sortie_index: 7, ..Default::default() };
+        (e.cartes[0].index, e.cartes[0].passerelle, e.cartes[0].ip) = (7, Some(PASSERELLE), Some([192, 168, 137, 24].into()));
+        let bon = Mesures { lien: true, ping: Some(1), dns: Dns::Ok, dns_ms: 12, internet: Some(18) };
+        let seul = VueClient { mesures: bon, verdict: Verdict::Ok, hote: hote.into(), conso: conso.clone(), ..Default::default() };
+        let mut coupe = seul.clone();
+        (coupe.mesures, coupe.verdict) = (Mesures { dns: Dns::Sans, internet: None, ..bon }, Verdict::Hote);
+        let vue = Vue { nom: hote.into(), source: if fr { "Wi-Fi (Maison)" } else { "Wi-Fi (Home)" }.into(), internet: true, octets_mois: 49_000_000_000, seuil_go: 60, secours: Some(if fr { "Téléphone USB" } else { "USB phone" }.into()), ports: true };
+        let mut associe = seul.clone();
+        (associe.dialogue.hote, associe.dialogue.vue) = (Some(Appareil::default()), Some(vue));
+        coupe.dialogue = associe.dialogue.clone();
+        let mut noms = seul.clone();
+        (noms.mesures, noms.verdict) = (Mesures { dns: Dns::Muet, ..bon }, Verdict::Noms);
+        let port = Quoi::Port { nom: "Minecraft".into(), numero: 25565, udp: false };
+        let mut attente = associe.clone();
+        (attente.dialogue.demande, attente.dialogue.suite) = (Some(port.clone()), Suite::Attente);
+        for (nom, c, d) in [("client", &seul, 20), ("client-hote", &coupe, 20), ("client-noms", &noms, 20), ("client-associer", &seul, 22), ("client-associe", &associe, 22), ("client-attente", &attente, -1), ("client-donnees", &seul, 21), ("client-reglages", &seul, 14)] {
+            let mut e = e.clone();
+            e.cartes[0].dns_fixe = (nom == "client-noms").then(|| [10, 0, 0, 1].into());
+            vues.push((langue, nuit, nom, e, reglages.clone(), Mode::Cable, d, Some(c.clone()), VueHote::default()));
+        }
+        let mut atelier = Appareil::default();
+        atelier.nom = if fr { "PC atelier" } else { "Workshop PC" }.into();
+        let h = VueHote { appareils: vec![atelier.clone()], ..Default::default() };
+        let r = Reglages { repondre: true, ..reglages.clone() };
+        let demande = Some(Demande::nouvelle(1, &atelier, [192, 168, 137, 24].into(), port));
+        for (nom, h, d) in [("hote-code", VueHote { code: "481926".into(), ..h.clone() }, -1), ("hote-demande", VueHote { demande, ..h.clone() }, -1), ("hote-reglages", h, 14)] {
+            vues.push((langue, nuit, nom, actif.clone(), r.clone(), Mode::Cable, d, None, h));
         }
     }
     let (faible, mut i, mut pose) = (app.as_weak(), 0, false);
     let minuterie = slint::Timer::default();
     minuterie.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(120), move || {
         let app = faible.unwrap();
-        let Some((langue, nuit, nom, e, r, m, d)) = vues.get(i) else { return slint::quit_event_loop().unwrap() };
+        let Some((langue, nuit, nom, e, r, m, d, c, h)) = vues.get(i) else { return slint::quit_event_loop().unwrap() };
         if !pose {
             slint::select_bundled_translation(langue).unwrap();
             assert_eq!(app.get_language(), *langue);
             app.set_dark(*nuit);
             app.set_details(*d >= 0);
+            app.set_client_tab(if *d >= 20 { *d - 20 } else { 0 });
             app.set_tab(if *d < 0 { 1 } else { *d % 10 });
             app.set_settings(*d == 14);
-            app.set_version("0.2.0".into());
-            afficher(&app, &Tableau { etat: e.clone(), mode: *m, source: "w".into(), sortie: String::new(), trafic: trafic.clone(), reglages: r.clone(), conso: conso.clone(), date });
+            app.set_version(env!("CARGO_PKG_VERSION").into());
+            afficher(&app, &Tableau { etat: e.clone(), mode: *m, source: "w".into(), sortie: String::new(), trafic: trafic.clone(), reglages: r.clone(), conso: conso.clone(), date, client: c.clone(), hote: h.clone() });
             app.window().set_size(slint::LogicalSize::new(760.0, app.get_hauteur()));
         } else {
             let p = app.window().take_snapshot().unwrap();
