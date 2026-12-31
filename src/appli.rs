@@ -1,5 +1,6 @@
 //! Relie la fenêtre et l'icône au fil qui relève l'état et exécute les actions.
 use crate::client::Client;
+use crate::garde::{self, Garde};
 use crate::windows::{self as systeme, Fait, Releve};
 use slint::{CloseRequestResponse, ComponentHandle, LogicalSize, Weak};
 use std::cell::RefCell;
@@ -12,7 +13,7 @@ use wirelend::diagnostic::Verdict;
 use wirelend::dialogue::Action;
 use wirelend::etat::{Mode, PASSERELLE, Retenue, texte_mac, wifi_valide};
 use wirelend::lien::{self, Decision, Demande, Ecoute, Hote, Quoi, ecouter};
-use wirelend::memoire::{Associations, Conso, Port, charger, enregistrer};
+use wirelend::memoire::{Associations, Conso, Dernier, Port, Reglages, charger, enregistrer};
 use wirelend::suivi::{Avis, Suivi};
 use wirelend::vue::{Tableau, Trafic, VueClient, VueHote, afficher, libelle, secours_possibles, secours_pret};
 use wirelend::{App, Phase, Tray};
@@ -24,7 +25,7 @@ enum Ordre {
     Sortie(usize),
     Demarrer,
     Arreter,
-    Reprise,
+    Demarrage,
     /// Passer sur la carte de secours.
     Secours,
     /// Revenir à la connexion principale.
@@ -60,7 +61,7 @@ impl Ordre {
     /// Peut durer ou ouvrir l'invite de Windows : la fenêtre montre l'attente.
     fn long(&self) -> bool {
         use Ordre::*;
-        matches!(self, Demarrer | Arreter | Reprise | Secours | Principale | WifiAllume | Wifi(..) | OuvrirPort(..) | FermerPort(_) | RafraichirPorts | Repondre | MontrerCode | Reponse(true) | Reparer)
+        matches!(self, Demarrer | Arreter | Secours | Principale | WifiAllume | Wifi(..) | OuvrirPort(..) | FermerPort(_) | RafraichirPorts | Repondre | MontrerCode | Reponse(true) | Reparer)
     }
 }
 
@@ -102,6 +103,10 @@ pub fn lancer(reprise: bool) {
     });
     let t = tx.clone();
     icone.on_quit(move || {
+        let _ = t.send(Ordre::Quitter);
+    });
+    let t = tx.clone();
+    garde::ecouter_quitter(move || {
         let _ = t.send(Ordre::Quitter);
     });
     if reprise {
@@ -152,7 +157,7 @@ fn relier(app: &App, tx: &Sender<Ordre>) {
         on_stop() => Ordre::Arreter;
         on_use_backup() => Ordre::Secours;
         on_choose_backup(i) => Ordre::ChoisirSecours(i as usize);
-        on_toggle_resume() => Ordre::Reprise;
+        on_toggle_autostart() => Ordre::Demarrage;
         on_toggle_awake() => Ordre::Veille;
         on_toggle_hotspot() => Ordre::WifiAllume;
         on_toggle_tray() => Ordre::Horloge;
@@ -205,6 +210,10 @@ struct Travail {
     ecoute: Option<Ecoute>,
     /// Dernière demande annoncée.
     annoncee: u32,
+    /// Processus qui coupera le partage si l'appli ne le fait pas.
+    garde: Option<Garde>,
+    /// Couper a échoué une fois : quitter quand même la prochaine.
+    forcer: bool,
 }
 
 fn verrou(h: &Mutex<Hote>) -> MutexGuard<'_, Hote> {
@@ -227,16 +236,17 @@ impl Travail {
                 })
             };
         }
-        let (reglages, conso, conso_client) = (charge!("reglages.json"), charge!("donnees.json"), charge!("donnees-client.json"));
+        let (reglages, conso, conso_client): (Reglages, Conso, Conso) = (charge!("reglages.json"), charge!("donnees.json"), charge!("donnees-client.json"));
         let associations: Associations = charge!("associations.json");
+        let dernier = reglages.dernier.clone().filter(|_| reprise);
         let hote = Arc::new(Mutex::new(Hote::nouveau(Default::default(), associations.appareils.clone())));
         Self {
             app,
             t: Tableau {
                 etat: Default::default(),
-                mode: if reprise { Mode::Wifi } else { Mode::Cable },
-                source: String::new(),
-                sortie: String::new(),
+                mode: if dernier.as_ref().is_some_and(|d| d.wifi) { Mode::Wifi } else { Mode::Cable },
+                source: dernier.as_ref().map(|d| d.source.clone()).unwrap_or_default(),
+                sortie: dernier.as_ref().map(|d| d.sortie.clone()).unwrap_or_default(),
                 trafic: Trafic::default(),
                 reglages,
                 conso,
@@ -252,19 +262,25 @@ impl Travail {
             eveil: false,
             dernier: Instant::now(),
             enregistre: Instant::now(),
-            a_reprendre: reprise.then(Instant::now),
+            a_reprendre: dernier.map(|_| Instant::now()),
             client: None,
             conso_client,
             associations,
             hote,
             ecoute: None,
             annoncee: 0,
+            garde: None,
+            forcer: false,
         }
     }
 
     fn boucle(mut self, ordres: &Receiver<Ordre>) {
         // Requis par les API réseau de Windows sur ce fil ; sans effet de bord si déjà fait.
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        // Tenu par ce fil : quand il s'arrête, le gardien coupe le partage.
+        if let Err(e) = garde::signaler_vie() {
+            self.messages.erreur = message(&e);
+        }
         loop {
             let automatique = self.relever();
             if !self.publier(automatique.is_some()) {
@@ -280,9 +296,22 @@ impl Travail {
             };
             if matches!(ordre, Ordre::Quitter) {
                 self.noter_conso();
-                let _ = slint::quit_event_loop();
-                return;
+                let _ = self.app.upgrade_in_event_loop(|a| a.set_busy(true));
+                match self.couper() {
+                    Err(e) if !self.forcer => {
+                        // Ne pas laisser croire que c'est coupé.
+                        self.forcer = true;
+                        self.messages.erreur = message(&e);
+                        let _ = self.app.upgrade_in_event_loop(|a| montrer(&a));
+                        continue;
+                    }
+                    _ => {
+                        let _ = slint::quit_event_loop();
+                        return;
+                    }
+                }
             }
+            self.forcer = false;
             self.messages = Messages::default();
             self.a_reprendre = None;
             if ordre.long() {
@@ -388,9 +417,11 @@ impl Travail {
             }
         }
         if let Some(debut) = self.a_reprendre {
-            if partage.is_some() || debut.elapsed() > ATTENTE_REPRISE {
+            // La même carte qu'avant, et rien d'autre : sinon c'est à l'utilisateur de choisir.
+            let meme = self.t.etat.choisir_source(&self.t.source).is_some_and(|c| c.guid == self.t.source);
+            if partage.is_some() || self.t.client.is_some() || debut.elapsed() > ATTENTE_REPRISE {
                 self.a_reprendre = None;
-            } else if self.t.etat.wifi_possible && self.t.etat.choisir_source(&self.t.source).is_some_and(|c| c.internet) {
+            } else if meme && self.t.phase() == Phase::Ready {
                 self.a_reprendre = None;
                 ordre = Some(Ordre::Demarrer);
             }
@@ -527,17 +558,17 @@ impl Travail {
             Ordre::Mode(m) => self.t.mode = m,
             Ordre::Source(i) => self.t.source = self.t.etat.sources().get(i).map(|c| c.guid.clone()).unwrap_or_default(),
             Ordre::Sortie(i) => self.t.sortie = self.t.etat.sorties(&src).get(i).map(|c| c.guid.clone()).unwrap_or_default(),
-            Ordre::Demarrer => self.demarrer(src)?,
-            Ordre::Arreter => match self.t.etat.partage() {
-                Some(Mode::Wifi) => self.releve.wifi(false)?,
-                Some(Mode::Cable) => {
-                    let fait = systeme::eleve("--ics-stop")?;
-                    if fait != Fait::Refuse {
-                        self.retenue.oublier();
-                    }
+            Ordre::Demarrer => {
+                if self.demarrer(src)? {
+                    let sortie = self.t.etat.choisir_sortie(&self.t.sortie, &self.t.source).map(|c| c.guid.clone()).unwrap_or_default();
+                    self.t.reglages.dernier = Some(Dernier { wifi: self.t.mode == Mode::Wifi, source: self.t.source.clone(), sortie });
                 }
-                None => {}
-            },
+            }
+            Ordre::Arreter => {
+                if self.couper()? {
+                    self.t.reglages.dernier = None;
+                }
+            }
             Ordre::Secours => {
                 if let Some(g) = secours_pret(&self.t.etat, &self.t.reglages, &src).map(|c| c.guid.clone()) {
                     let principale = self.principale.clone().unwrap_or(src);
@@ -554,10 +585,7 @@ impl Travail {
                 let l = secours_possibles(&self.t.etat, &self.t.reglages);
                 self.t.reglages.secours = i.checked_sub(1).and_then(|i| l.get(i).cloned());
             }
-            Ordre::Reprise if self.t.mode == Mode::Wifi => systeme::regler_reprise_wifi(!self.t.etat.reprise_wifi)?,
-            Ordre::Reprise => {
-                systeme::eleve(if self.t.etat.reprise_cable { "--ics-resume 0" } else { "--ics-resume 1" })?;
-            }
+            Ordre::Demarrage => systeme::regler_demarrage(!self.t.etat.demarrage)?,
             Ordre::Veille => self.t.reglages.veille ^= true,
             Ordre::Horloge => self.t.reglages.horloge ^= true,
             Ordre::Notifications => self.t.reglages.notifications ^= true,
@@ -688,20 +716,57 @@ impl Travail {
         Ok(if fait { Decision::Acceptee } else { Decision::Echec })
     }
 
-    fn demarrer(&mut self, src: String) -> Result<()> {
+    /// Arrête le partage en cours, quel qu'en soit l'auteur. Faux si l'utilisateur refuse l'autorisation.
+    fn couper(&mut self) -> Result<bool> {
+        let garde = self.garde.take().filter(Garde::vit);
+        match (self.t.etat.partage(), garde) {
+            (Some(Mode::Wifi), garde) => {
+                // En cas d'échec, le gardien réessaiera quand l'appli s'arrêtera.
+                if let Err(e) = self.releve.wifi(false) {
+                    self.garde = garde;
+                    return Err(e);
+                }
+                if let Some(g) = garde {
+                    g.laisser();
+                }
+            }
+            (_, Some(g)) => g.couper()?,
+            // Démarré ailleurs, ou par une version précédente.
+            (Some(Mode::Cable), None) if systeme::eleve("--ics-stop")? == Fait::Refuse => return Ok(false),
+            _ => {}
+        }
+        self.retenue.oublier();
+        Ok(true)
+    }
+
+    /// Le nouveau gardien prend la suite de l'ancien, qui ne doit plus rien couper.
+    fn confier(&mut self, g: Option<Garde>) {
+        if let Some(g) = g
+            && let Some(ancien) = self.garde.replace(g)
+        {
+            ancien.laisser();
+        }
+    }
+
+    /// Faux si le partage n'a pas démarré, faute de carte ou d'autorisation.
+    fn demarrer(&mut self, src: String) -> Result<bool> {
         if self.t.mode == Mode::Wifi {
             self.t.source = src;
             // Absent des anciennes versions de Windows : le point d'accès marche quand même.
             let _ = systeme::garder_wifi(self.t.reglages.wifi_allume);
-            return self.releve.wifi(true);
+            self.releve.wifi(true)?;
+            let g = Garde::wifi()?;
+            self.confier(g);
+            return Ok(true);
         }
-        let Some(o) = self.t.etat.choisir_sortie(&self.t.sortie, &src).map(|c| c.guid.clone()) else { return Ok(()) };
-        let fait = systeme::eleve(&format!("--ics-start {src} {o}{}", systeme::texte_ports(&self.t.reglages.ports)))?;
+        let Some(o) = self.t.etat.choisir_sortie(&self.t.sortie, &src).map(|c| c.guid.clone()) else { return Ok(false) };
+        let (fait, g) = Garde::cable(&src, &o, &systeme::texte_ports(&self.t.reglages.ports))?;
+        self.confier(g);
         if fait != Fait::Refuse {
             self.t.source = src;
         }
         self.messages.ports_refuses = fait == Fait::PortsRefuses;
-        Ok(())
+        Ok(fait != Fait::Refuse)
     }
 
     fn changer_source(&mut self, guid: String) -> Result<()> {

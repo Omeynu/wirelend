@@ -2,6 +2,14 @@
 
 This project follows [Semantic Versioning](https://semver.org).
 
+## 0.4.0 - 2026-12-31
+
+- Quitting Wirelend or shutting down Windows now turns sharing off and closes its ports, even if the app crashes.
+- "Start with Windows", off by default, opens Wirelend near the clock and resumes the sharing that was on. It replaces "Resume
+  after a restart".
+- Stopping cable sharing no longer asks for permission.
+- The installer closes Wirelend properly.
+
 ## 0.3.0 - 2026-12-29
 
 - Client screen: open Wirelend on the PC that receives the connection to see where it comes from, find what is wrong, repair

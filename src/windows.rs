@@ -1,5 +1,6 @@
 //! Appels à Windows : relevé du réseau, partage par câble (ICS) et point d'accès mobile.
 //! L'appli tourne sans droits élevés ; seules les actions ICS passent par `eleve`, qui relance l'exe avec l'invite UAC.
+use crate::garde::{self, Poste};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -40,7 +41,7 @@ const MARQUE: &str = "Wirelend ";
 /// Règle du pare-feu pour les appareils associés.
 const REGLE: &str = "Wirelend (paired devices)";
 /// Code de sortie du processus élevé : partage fait, ports refusés.
-const PORTS_REFUSES: HRESULT = HRESULT(1);
+pub const PORTS_REFUSES: HRESULT = HRESULT(1);
 
 fn texte_guid(g: &GUID) -> String {
     format!("{{{g:?}}}").to_uppercase()
@@ -238,8 +239,7 @@ impl Releve {
                 e.octets = (ligne.InOctets, ligne.OutOctets);
             }
         }
-        e.reprise_cable = reprise_cable();
-        e.reprise_wifi = reprise_wifi();
+        e.demarrage = demarrage();
         Ok(e)
     }
 
@@ -318,7 +318,7 @@ pub fn notifier(titre: &str, texte: &str) -> Result<()> {
 pub fn instance_unique(ouvrir: impl Fn() + Send + 'static) -> bool {
     unsafe {
         // En cas d'échec, mieux vaut deux fenêtres qu'aucune.
-        let Ok(e) = CreateEventW(None, false, false, w!("Local\\Wirelend.Ouvrir")) else { return true };
+        let Ok(e) = CreateEventW(Some(&garde::securite()), false, false, garde::OUVRIR) else { return true };
         if GetLastError() == ERROR_ALREADY_EXISTS {
             let _ = SetEvent(e);
             std::thread::sleep(Duration::from_millis(400));
@@ -444,13 +444,14 @@ fn regler_pare_feu(ouvrir: bool) -> Result<()> {
 
 // ---------- Registre et service ----------
 
-pub fn reprise_cable() -> bool {
+/// Le partage est réglé pour survivre à un redémarrage : option des versions 0.1 à 0.3, ou réglage fait à la main.
+fn ics_persiste() -> bool {
     let (mut v, mut t) = (0u32, 4u32);
     let r = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, CLE_ICS, VALEUR_ICS, RRF_RT_REG_DWORD, None, Some((&raw mut v).cast()), Some(&mut t)) };
     r == ERROR_SUCCESS && v == 1
 }
 
-fn reprise_wifi() -> bool {
+fn demarrage() -> bool {
     unsafe { RegGetValueW(HKEY_CURRENT_USER, CLE_RUN, VALEUR_RUN, RRF_RT_REG_SZ, None, None, None) == ERROR_SUCCESS }
 }
 
@@ -461,8 +462,8 @@ fn effacer(racine: HKEY, cle: PCWSTR, valeur: PCWSTR) -> Result<()> {
     }
 }
 
-/// Le point d'accès ne survit pas à un redémarrage : l'appli se lance à l'ouverture de session et le rallume.
-pub fn regler_reprise_wifi(oui: bool) -> Result<()> {
+/// Lancement à l'ouverture de session, sans fenêtre.
+pub fn regler_demarrage(oui: bool) -> Result<()> {
     if !oui {
         return effacer(HKEY_CURRENT_USER, CLE_RUN, VALEUR_RUN);
     }
@@ -495,17 +496,14 @@ fn service_actif() -> bool {
 
 // ---------- Actions élevées ----------
 
-/// Réglage documenté par Microsoft (KB4055559) : sans lui, ICS ne reprend pas après un redémarrage.
-fn ics_reprise(oui: bool) -> Result<()> {
-    if oui {
-        let v = 1u32;
-        unsafe { RegSetKeyValueW(HKEY_LOCAL_MACHINE, CLE_ICS, VALEUR_ICS, REG_DWORD.0, Some((&raw const v).cast()), 4) }.ok()?;
-    } else {
-        effacer(HKEY_LOCAL_MACHINE, CLE_ICS, VALEUR_ICS)?;
+/// Même si l'extinction coupe court, le partage ne doit pas revenir seul au démarrage (réglage de la KB4055559 de Microsoft).
+fn ics_oublier_au_demarrage() -> Result<()> {
+    if !ics_persiste() {
+        return Ok(());
     }
-    let depart = if oui { SERVICE_AUTO_START } else { SERVICE_DEMAND_START };
+    effacer(HKEY_LOCAL_MACHINE, CLE_ICS, VALEUR_ICS)?;
     avec_service(SERVICE_CHANGE_CONFIG, |s| unsafe {
-        ChangeServiceConfigW(s, ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE), depart, SERVICE_ERROR(SERVICE_NO_CHANGE), None, None, None, None, None, None, None)
+        ChangeServiceConfigW(s, ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE), SERVICE_DEMAND_START, SERVICE_ERROR(SERVICE_NO_CHANGE), None, None, None, None, None, None, None)
     })
 }
 
@@ -589,6 +587,7 @@ fn ics_demarrer(source: GUID, sortie: GUID, ports: &[(bool, u16, Ipv4Addr)]) -> 
     let l = connexions()?;
     let trouver = |g| l.iter().find(|(x, _)| *x == g).map(|(_, c)| c).ok_or_else(|| Error::from(ERROR_NOT_FOUND));
     let (s, o) = (trouver(source)?, trouver(sortie)?);
+    ics_oublier_au_demarrage()?;
     // ICS n'accepte qu'un partage à la fois.
     ics_arreter(&l)?;
     let r = unsafe { s.EnableSharing(ICSSHARINGTYPE_PUBLIC).and_then(|()| o.EnableSharing(ICSSHARINGTYPE_PRIVATE)) };
@@ -599,25 +598,46 @@ fn ics_demarrer(source: GUID, sortie: GUID, ports: &[(bool, u16, Ipv4Addr)]) -> 
     Ok(ports.is_empty() || ics_ports(source, ports).is_ok())
 }
 
+/// Coupe le partage par câble. Appelée par le gardien, dans un fil à elle.
+fn couper_ics() -> Result<()> {
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok()?;
+    ics_arreter(&connexions()?)
+}
+
+/// Éteint le point d'accès. L'appli a disparu : il faut retrouver un gestionnaire, n'importe quelle connexion en donne un.
+fn couper_wifi() -> Result<()> {
+    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
+    let m = NetworkInformation::GetConnectionProfiles()?.into_iter().find_map(|p| Tethering::CreateFromConnectionProfile(&p).ok()).ok_or_else(|| Error::from(ERROR_NOT_SUPPORTED))?;
+    if m.TetheringOperationalState()? == TetheringOperationalState::On {
+        m.StopTetheringAsync()?.join()?;
+    }
+    Ok(())
+}
+
 /// Point d'entrée du processus élevé. `None` : ce ne sont pas des arguments d'action.
 /// Une seule entrée mal formée et rien n'est fait.
 pub fn action(args: &[String]) -> Option<i32> {
     let lire_ports = |l: &[&str]| l.iter().map(|p| lire_port(p, PASSERELLE)).collect::<Option<Vec<_>>>();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let f: Box<dyn FnOnce() -> Result<bool>> = match args[..] {
-        ["--ics-start", s, o, ref p @ ..] => {
-            let (s, o, p) = (lire_guid(s)?, lire_guid(o)?, lire_ports(p)?);
-            Box::new(move || ics_demarrer(s, o, &p))
+        ["--guard", id, s, o, ref p @ ..] => {
+            let (id, s, o, p) = (id.to_string(), lire_guid(s)?, lire_guid(o)?, lire_ports(p)?);
+            Box::new(move || {
+                let poste = Poste::prendre(&id)?;
+                let ports = ics_demarrer(s, o, &p)?;
+                poste.veiller(ports, couper_ics).map(|()| true)
+            })
         }
+        ["--guard-wifi", id] => {
+            let id = id.to_string();
+            Box::new(move || Poste::prendre(&id)?.veiller(true, couper_wifi).map(|()| true))
+        }
+        ["--quit"] => Box::new(garde::faire_quitter),
         ["--ics-ports", s, ref p @ ..] => {
             let (s, p) = (lire_guid(s)?, lire_ports(p)?);
             Box::new(move || Ok(ics_ports(s, &p).is_ok()))
         }
         ["--ics-stop"] => Box::new(|| ics_arreter(&connexions()?).map(|()| true)),
-        ["--ics-resume", v @ ("0" | "1")] => {
-            let oui = v == "1";
-            Box::new(move || ics_reprise(oui).map(|()| true))
-        }
         ["--client-repair", g] => {
             let g = lire_guid(g)?;
             Box::new(move || reparer(g).map(|()| true))
@@ -630,8 +650,7 @@ pub fn action(args: &[String]) -> Option<i32> {
     };
     // Le code de sortie porte le résultat jusqu'à la fenêtre.
     Some(match unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok().and_then(|()| f()) {
-        Ok(true) => 0,
-        Ok(false) => PORTS_REFUSES.0,
+        Ok(ports) => garde::code(ports),
         Err(e) => e.code().0,
     })
 }
@@ -648,8 +667,8 @@ pub fn texte_ports(l: &[Port]) -> String {
     l.iter().map(|p| format!(" {}:{}:{}", if p.udp { "udp" } else { "tcp" }, p.numero, p.ip)).collect()
 }
 
-/// Relance l'exe avec les droits d'administrateur et attend.
-pub fn eleve(arguments: &str) -> Result<Fait> {
+/// Relance l'exe avec les droits d'administrateur. `None` : l'utilisateur a refusé l'invite.
+pub fn lancer_eleve(arguments: &str) -> Result<Option<HANDLE>> {
     let exe = std::env::current_exe().map_err(|e| Error::new(E_FAIL, e.to_string()))?;
     let (exe, arguments) = (HSTRING::from(exe.as_path()), HSTRING::from(arguments));
     let mut i = SHELLEXECUTEINFOW {
@@ -661,14 +680,20 @@ pub fn eleve(arguments: &str) -> Result<Fait> {
         nShow: SW_HIDE.0,
         ..Default::default()
     };
+    match unsafe { ShellExecuteExW(&mut i) } {
+        Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => Ok(None),
+        r => r.map(|()| Some(i.hProcess)),
+    }
+}
+
+/// Fait une action avec les droits d'administrateur et attend sa fin.
+pub fn eleve(arguments: &str) -> Result<Fait> {
+    let Some(p) = lancer_eleve(arguments)? else { return Ok(Fait::Refuse) };
     unsafe {
-        if let Err(e) = ShellExecuteExW(&mut i) {
-            return if e.code() == ERROR_CANCELLED.to_hresult() { Ok(Fait::Refuse) } else { Err(e) };
-        }
         let mut code = 0u32;
-        WaitForSingleObject(i.hProcess, INFINITE);
-        let r = GetExitCodeProcess(i.hProcess, &mut code);
-        let _ = CloseHandle(i.hProcess);
+        WaitForSingleObject(p, INFINITE);
+        let r = GetExitCodeProcess(p, &mut code);
+        let _ = CloseHandle(p);
         r?;
         let code = HRESULT(code as i32);
         code.ok().map(|()| if code == PORTS_REFUSES { Fait::PortsRefuses } else { Fait::Oui })

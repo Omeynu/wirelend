@@ -22,7 +22,7 @@ fn main() {
     actif.cartes[1].partagee = true;
     actif.clients = vec![Client { nom: Some("PC-ATELIER".into()), ip: Some([192, 168, 137, 24].into()), mac: vec![0x3c, 0x52, 0x82, 0x0a, 0x1b, 0x2c], ..Default::default() }];
     let mut point = actif.clone();
-    (point.cartes[1].partagee, point.cartes[1].branchee, point.wifi_actif, point.reprise_wifi) = (false, false, true, true);
+    (point.cartes[1].partagee, point.cartes[1].branchee, point.wifi_actif) = (false, false, true);
     let mut deux = actif.clone();
     deux.clients.push(Client { ip: Some([192, 168, 137, 80].into()), mac: vec![0x02, 0x42, 0x82, 0x0a, 0x1b, 0x2d], ..Default::default() });
     let mut panne = actif.clone();

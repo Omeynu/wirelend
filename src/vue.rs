@@ -200,7 +200,7 @@ pub fn afficher(app: &App, t: &Tableau) {
             })
             .collect()
     );
-    app.set_resume(if mode == Mode::Wifi { e.reprise_wifi } else { e.reprise_cable });
+    app.set_autostart(e.demarrage);
     liste!(
         app,
         get_adapters,

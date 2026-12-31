@@ -78,8 +78,8 @@ pub struct Etat {
     pub clients: Vec<Client>,
     /// Octets reçus puis envoyés par l'autre PC, depuis le démarrage de la carte.
     pub octets: (u64, u64),
-    pub reprise_cable: bool,
-    pub reprise_wifi: bool,
+    /// L'appli se lance à l'ouverture de session.
+    pub demarrage: bool,
     /// Carte par laquelle Windows sort vers Internet, 0 si aucune.
     pub sortie_index: u32,
 }

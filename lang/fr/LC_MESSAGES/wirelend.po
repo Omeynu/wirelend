@@ -172,9 +172,6 @@ msgstr "{} reçus"
 msgid "{0} received, {1} sent"
 msgstr "{0} reçus, {1} envoyés"
 
-msgid "Resume after a restart"
-msgstr "Reprendre après un redémarrage"
-
 msgid "Hide details"
 msgstr "Masquer les détails"
 
@@ -325,12 +322,6 @@ msgstr "Prend le relais toute seule en cas de panne."
 msgid "Takes over if the connection fails, in one click."
 msgstr "Prend le relais en cas de panne, d’un clic."
 
-msgid "Over Wi-Fi: Wirelend starts when you sign in."
-msgstr "En Wi-Fi : Wirelend se lance à l’ouverture de session."
-
-msgid "By cable: Windows asks for your permission once."
-msgstr "Par câble : Windows demande une fois votre autorisation."
-
 msgid "Prevent sleep"
 msgstr "Empêcher la mise en veille"
 
@@ -345,9 +336,6 @@ msgstr "Sinon, Windows l’éteint après quelques minutes sans appareil."
 
 msgid "Stay near the clock"
 msgstr "Rester près de l’horloge"
-
-msgid "While sharing, closing the window does not quit. Needed for data usage and alerts."
-msgstr "Pendant un partage, fermer la fenêtre ne quitte pas. Utile aux données et aux alertes."
 
 msgid "Notifications"
 msgstr "Notifications"
@@ -648,3 +636,18 @@ msgstr "Ce PC a de nouveau Internet."
 
 msgid "Open Wirelend to answer."
 msgstr "Ouvrez Wirelend pour répondre."
+
+msgid "Start with Windows"
+msgstr "Lancer au démarrage de Windows"
+
+msgid "Opens near the clock when you sign in."
+msgstr "S’ouvre près de l’horloge à l’ouverture de session."
+
+msgid "Opens near the clock and resumes sharing. By cable, Windows asks for your permission."
+msgstr "S’ouvre près de l’horloge et reprend le partage. Par câble, Windows demande votre autorisation."
+
+msgid "While sharing, closing the window does not quit. Otherwise, it stops sharing and quits."
+msgstr "Pendant un partage, fermer la fenêtre ne quitte pas. Sinon, elle coupe le partage et quitte."
+
+msgid "Stop sharing and quit"
+msgstr "Arrêter le partage et quitter"

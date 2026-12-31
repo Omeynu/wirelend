@@ -343,7 +343,7 @@ export component App inherits Window {
     in property <int> client-count;
     in property <string> client-names;
     in property <[Device]> devices;
-    in property <bool> resume;
+    in property <bool> autostart;
     in property <[Adapter]> adapters;
     in property <Quantity> rate;
     in property <Quantity> received;
@@ -441,7 +441,7 @@ export component App inherits Window {
     callback choose-output(int);
     callback start();
     callback stop();
-    callback toggle-resume();
+    callback toggle-autostart();
     callback toggle-awake();
     callback toggle-hotspot();
     callback toggle-tray();
@@ -465,7 +465,7 @@ export component App inherits Window {
     // Pour un client : 10 diagnostic, 2 données, 11 le PC qui partage.
     property <int> vue: client ? (client-tab == 1 ? 2 : client-tab == 2 ? 11 : 10) : wifi ? (tab == 3 ? 1 : tab) : (tab == 0 ? 1 : tab);
     property <length> haut-vue: 44px + (vue == 10 ? 200px : vue == 11 ? (paired ? 236px : 126px) : vue == 0 ? (active ? 160px : 108px) : vue == 1 ? 44px + max(1, devices.length) * 36px : vue == 2 ? 196px : vue == 3 ? 124px + ports.length * 36px : 60px + max(3, adapters.length) * 32px);
-    out property <length> hauteur: settings ? (client ? 300px : min(680px, 620px + paired-devices.length * 48px)) : 388px + (details ? haut-vue : 0px);
+    out property <length> hauteur: settings ? (client ? 330px : min(680px, 620px + paired-devices.length * 48px)) : 388px + (details ? haut-vue : 0px);
     property <int> edite: -1;
     property <int> survole: -1;
     property <bool> secours: !client && phase == Phase.broken && !wifi && backup-ready != "";
@@ -936,10 +936,10 @@ export component App inherits Window {
                     Choix { x: parent.width - self.width; y: 15px; width: 200px; cadre: true; quoi: @tr("Backup source"); options: root.backups; index: root.backup-index; choisi(i) => { root.choose-backup(i); } }
                     Rectangle { y: 60px; height: 1px; background: Theme.trait; }
                 }
-                if !root.client: Option { titre: @tr("Resume after a restart"); aide: root.wifi ? @tr("Over Wi-Fi: Wirelend starts when you sign in.") : @tr("By cable: Windows asks for your permission once."); coche: root.resume; actif: !root.busy; bascule => { root.toggle-resume(); } }
+                Option { titre: @tr("Start with Windows"); aide: root.client ? @tr("Opens near the clock when you sign in.") : @tr("Opens near the clock and resumes sharing. By cable, Windows asks for your permission."); coche: root.autostart; bascule => { root.toggle-autostart(); } }
                 if !root.client: Option { titre: @tr("Prevent sleep"); aide: @tr("Only while sharing. The screen can still turn off."); coche: root.keep-awake; bascule => { root.toggle-awake(); } }
                 if !root.client: Option { titre: @tr("Keep Wi-Fi on"); aide: @tr("Otherwise Windows turns it off after a few minutes without a device."); coche: root.keep-hotspot; bascule => { root.toggle-hotspot(); } }
-                Option { titre: @tr("Stay near the clock"); aide: root.client ? @tr("Closing the window does not quit. Needed for data usage and alerts.") : @tr("While sharing, closing the window does not quit. Needed for data usage and alerts."); coche: root.stay-in-tray; bascule => { root.toggle-tray(); } }
+                Option { titre: @tr("Stay near the clock"); aide: root.client ? @tr("Closing the window does not quit. Needed for data usage and alerts.") : @tr("While sharing, closing the window does not quit. Otherwise, it stops sharing and quits."); coche: root.stay-in-tray; bascule => { root.toggle-tray(); } }
                 Option { titre: @tr("Notifications"); aide: root.client ? @tr("Lost connection when the window is closed, data limit always.") : @tr("Lost connection and new device when the window is closed, data limit always."); coche: root.notify; bascule => { root.toggle-notify(); } }
                 if !root.client: Option { titre: @tr("Answer paired devices"); aide: @tr("They see the source and data, and can send requests. Nothing is accepted without you."); coche: root.answering; actif: !root.busy; bascule => { root.toggle-answering(); } }
                 if !root.client: Rectangle {
@@ -996,6 +996,6 @@ export component Tray inherits SystemTrayIcon {
         MenuItem { title: @tr("Open Wirelend"); activated => { root.open(); } }
         MenuItem { title: @tr("Stop sharing"); enabled: root.active; activated => { root.stop(); } }
         MenuSeparator { }
-        MenuItem { title: @tr("Quit"); activated => { root.quit(); } }
+        MenuItem { title: root.active ? @tr("Stop sharing and quit") : @tr("Quit"); activated => { root.quit(); } }
     }
 }

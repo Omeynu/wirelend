@@ -64,9 +64,13 @@ Function Lancer
   Exec '"$WINDIR\explorer.exe" "$INSTDIR\wirelend.exe"'
 FunctionEnd
 
-; Fermer la fenêtre laisse l'appli près de l'horloge, son exe est alors verrouillé. Windows garde le partage en cours.
-; Une minute de données au plus n'est pas comptée.
+; Fermer la fenêtre laisse l'appli près de l'horloge, son exe est alors verrouillé. Elle quitte d'elle-même et coupe le partage :
+; l'arrêter de force tuerait aussi le gardien chargé de le faire. La force ne sert qu'aux versions 0.3 et plus anciennes, ou bloquées.
 !macro Fermer
+  ${If} ${FileExists} "$INSTDIR\wirelend.exe"
+    nsExec::Exec '"$INSTDIR\wirelend.exe" --quit'
+    Pop $0
+  ${EndIf}
   nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM wirelend.exe'
   Pop $0
   Sleep 800
@@ -97,7 +101,7 @@ Section "${NOM}"
   WriteRegDWORD HKLM "${CLE_DESINSTALLATION}" "NoRepair" 1
 SectionEnd
 
-; Les réglages (%APPDATA%\Wirelend) restent : ils appartiennent à l'utilisateur. Un partage en cours reste aussi, il est à Windows.
+; Les réglages (%APPDATA%\Wirelend) restent : ils appartiennent à l'utilisateur.
 Section "Uninstall"
   !insertmacro Fermer
   ; Retire la règle du pare-feu.

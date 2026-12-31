@@ -31,6 +31,16 @@ pub struct Reglages {
     pub ports: Vec<Port>,
     /// Répondre aux appareils associés.
     pub repondre: bool,
+    /// Partage en cours, ou qui l'était à la fermeture. Aucun après « Arrêter le partage ».
+    pub dernier: Option<Dernier>,
+}
+
+/// Partage à reprendre quand l'appli se lance avec Windows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Dernier {
+    pub wifi: bool,
+    pub source: String,
+    pub sortie: String,
 }
 
 /// Clés des associations, dans leur propre fichier.
@@ -46,7 +56,7 @@ pub struct Associations {
 
 impl Default for Reglages {
     fn default() -> Self {
-        Self { secours: None, veille: true, wifi_allume: true, horloge: true, notifications: true, seuil_go: 0, noms: BTreeMap::new(), ports: vec![], repondre: false }
+        Self { secours: None, veille: true, wifi_allume: true, horloge: true, notifications: true, seuil_go: 0, noms: BTreeMap::new(), ports: vec![], repondre: false, dernier: None }
     }
 }
 

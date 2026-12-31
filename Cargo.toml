@@ -1,6 +1,6 @@
 [package]
 name = "wirelend"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 description = "Share one Windows PC's Internet connection with another, by cable or Wi-Fi"
 license = "GPL-3.0-only"
@@ -24,7 +24,7 @@ slint = { version = "=1.19.1", default-features = false, features = ["std", "com
 windows = { version = "=0.62.2", features = [
     "Data_Xml_Dom", "Networking_Connectivity", "Networking_NetworkOperators",
     "Win32_Networking_WinSock", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_NetworkManagement_WindowsFirewall",
-    "Win32_Security", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Power", "Win32_System_Registry", "Win32_System_Services", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Variant",
+    "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Power", "Win32_System_Registry", "Win32_System_Services", "Win32_System_Shutdown", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Variant",
     "UI_Notifications", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
 ] }
 

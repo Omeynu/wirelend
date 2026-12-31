@@ -36,6 +36,14 @@ The code works once, for 2 minutes, and allows three mistakes. Exchanges are enc
 only on the shared network, and only while a device is paired or a code is shown. The pairing library, `spake2`, has not had
 an independent audit.
 
+## Stop sharing
+
+Sharing stops when you choose **Stop sharing**, when you quit from the icon near the clock, or when Windows shuts down. Closing
+the window does not quit, unless **Stay near the clock** is off.
+
+A second `wirelend.exe` process runs while you share. It turns sharing off if the app closes or crashes. After a power cut, cable
+sharing may still look enabled in Windows, but it does not restart by itself.
+
 ## Details
 
 | Tab | What it shows |
@@ -56,8 +64,9 @@ program behind it.
 
 - **Backup source**: takes over about 10 seconds after the main connection fails. By cable, Windows requires your permission
   for each change, so Wirelend shows a button instead.
-- **Resume after a restart**: by cable, Windows resumes sharing itself. Over Wi-Fi, Wirelend starts when you sign in. If you
-  move the portable version, turn this off and on again.
+- **Start with Windows**, off by default: Wirelend opens near the clock when you sign in and resumes the sharing that was on
+  when it closed. By cable, Windows asks for permission each time. If you move the portable version, turn this off and on
+  again.
 - **Prevent sleep**, **Keep Wi-Fi on**, **Stay near the clock** and **Notifications** are on by default.
 
 ## The other PC has no Internet
@@ -75,11 +84,9 @@ If that does not help, [open a bug report](https://github.com/Omeynu/wirelend/is
   devices. Do not share this folder.
 - A firewall rule named "Wirelend (paired devices)": only if you pair a device.
 - `HKEY_CURRENT_USER\Software\Classes\AppUserModelId\Wirelend`: the name shown in notifications.
-- `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`: only if you resume Wi-Fi after a restart.
-- The `EnableRebootPersistConnection` value and the startup type of the `SharedAccess` service: only if you resume cable
-  sharing after a restart.
+- `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`: only with **Start with Windows**.
 
-To remove Wirelend, stop sharing, turn off **Resume after a restart** for cable and Wi-Fi, quit, then uninstall it from
+To remove Wirelend, turn off **Start with Windows**, quit, then uninstall it from
 Windows Settings, or delete the portable file. Your settings stay in the folder above until you delete it.
 
 ## Check your download

@@ -33,6 +33,7 @@ They also run on Linux, where the last two need an X display.
 | `src/etat.rs` | network state and what to say about it |
 | `src/suivi.rs` | outages, new devices, backup source |
 | `src/memoire.rs` | saved settings and data usage |
+| `src/garde.rs` | second process that turns sharing off when the app ends |
 | `src/lien.rs`, `src/dialogue.rs` | pairing and requests between two PCs |
 | `src/diagnostic.rs`, `src/client.rs` | checks on a client PC |
 | `paquets/wirelend.nsi` | installer (NSIS) |
@@ -41,5 +42,5 @@ They also run on Linux, where the last two need an X display.
 | `src/appli.rs` | window, tray icon and worker thread |
 | `ui/app.slint` | interface, with translations in `lang/` |
 
-The app runs without administrator rights. For actions that need them, it restarts itself elevated with one action (`--ics-start`,
-`--ics-ports`, `--ics-stop`, `--ics-resume`, `--client-repair` or `--pair`), whose arguments are checked before anything is done.
+The app runs without administrator rights. For actions that need them, it restarts itself elevated with one action (`--guard`,
+`--ics-ports`, `--ics-stop`, `--client-repair` or `--pair`), whose arguments are checked before anything is done.

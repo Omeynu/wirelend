@@ -4,6 +4,8 @@ mod appli;
 #[cfg(windows)]
 mod client;
 #[cfg(windows)]
+mod garde;
+#[cfg(windows)]
 mod windows;
 
 #[cfg(windows)]
